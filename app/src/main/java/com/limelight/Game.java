@@ -112,6 +112,8 @@ import androidx.core.app.NotificationManagerCompat;
 import androidx.preference.PreferenceManager;
 
 import android.os.Looper;
+
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.List;
@@ -150,6 +152,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     private final TouchContext[] trackpadContextMap = new TouchContext[2];
     private PanZoomHandler panZoomHandler;
     private long threeFingerDownTime = 0;
+    @SuppressWarnings("unused")
     private long fourFingerDownTime = 0;
     private long fiveFingerDownTime = 0;
 
@@ -163,6 +166,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     private static final int STYLUS_UP_DEAD_ZONE_RADIUS = 50;
 
     private static final int THREE_FINGER_TAP_THRESHOLD = 300;
+    @SuppressWarnings("unused")
     private static final int FOUR_FINGER_TAP_THRESHOLD = 300;
     private static final int FIVE_FINGER_TAP_THRESHOLD = 300;
 
@@ -675,7 +679,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             boolean forceTight = false;
             if (prefConfig != null) {
                 try {
-                    java.lang.reflect.Field f = prefConfig.getClass().getDeclaredField("forceTightThresholds");
+                    Field f = prefConfig.getClass().getDeclaredField("forceTightThresholds");
                     f.setAccessible(true);
                     Object v = f.get(prefConfig);
                     if (v instanceof Boolean) forceTight = (Boolean) v;
@@ -902,10 +906,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 try { streamSurfaceView.setZOrderMediaOverlay(false); } catch (Throwable ignored) {}
 
                 // 2) setFrameRate via reflection (compat < 30)
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     float displayHz = 60f;
                     try {
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                             displayHz = currentDisplay.getMode().getRefreshRate();
                         } else {
                             displayHz = currentDisplay.getRefreshRate();
@@ -916,8 +920,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
                     boolean isMTKDevice;
                     try {
-                        String sum = (android.os.Build.MANUFACTURER + " " + android.os.Build.HARDWARE + " " + android.os.Build.BOARD)
-                                .toLowerCase(java.util.Locale.US);
+                        String sum = (Build.MANUFACTURER + " " + Build.HARDWARE + " " + Build.BOARD)
+                                .toLowerCase(Locale.US);
                         isMTKDevice = sum.contains("mtk") || sum.contains("mediatek");
                     } catch (Throwable t) { isMTKDevice = false; }
 
@@ -926,7 +930,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                             : Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE;
 
                     try {
-                        java.lang.reflect.Method m = SurfaceView.class.getMethod("setFrameRate", float.class, int.class);
+                        Method m = SurfaceView.class.getMethod("setFrameRate", float.class, int.class);
                         m.invoke(streamSurfaceView, Math.min(targetFps, displayHz), compat);
                     } catch (Throwable ignored) {}
                 }
@@ -2263,7 +2267,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         if (clipboardManager.hasPrimaryClip()) {
             ClipDescription clipDescription = clipboardManager.getPrimaryClipDescription();
             if (!force && clipDescription != null) {
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     PersistableBundle extras = clipDescription.getExtras();
                     if (extras != null && extras.getBoolean(CLIPBOARD_IDENTIFIER)) {
                         // We're getting the clipboard data we just set/read a while ago
@@ -3248,12 +3252,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                         // All fingers up
                         long currentEventTime = event.getEventTime();
                         if (currentEventTime - threeFingerDownTime < THREE_FINGER_TAP_THRESHOLD) {
-                            // This is a 3 finger tap to bring up the keyboard
-                            toggleKeyboard();
-                            return true;
-                        } else if (currentEventTime - fourFingerDownTime < FOUR_FINGER_TAP_THRESHOLD) {
+                            // 3 finger tap brings up full keyboard overlay
                             toggleFullKeyboard();
                             return true;
+                        /*
+                        } else if (currentEventTime - fourFingerDownTime < FOUR_FINGER_TAP_THRESHOLD) {
+                            // Disabled 4 finger gesture
+                            return true;
+                        */
                         } else if (currentEventTime - fiveFingerDownTime < FIVE_FINGER_TAP_THRESHOLD) {
                             if(prefConfig.enableBackMenu) {
                                 showGameMenu(null);
@@ -3325,12 +3331,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                     }
                     fiveFingerDownTime = 0;
                     break;
+                /*
                 } else if (pointerCount == 4 && fourFingerDownTime > 0 && currentEventTime - fourFingerDownTime < FOUR_FINGER_TAP_THRESHOLD) {
-                    toggleFullKeyboard();
+                    // Disabled 4 finger gesture
                     fourFingerDownTime = 0;
                     break;
+                */
                 } else if (pointerCount == 3 && threeFingerDownTime > 0 && currentEventTime - threeFingerDownTime < THREE_FINGER_TAP_THRESHOLD) {
-                    toggleKeyboard();
+                    toggleFullKeyboard();
                     threeFingerDownTime = 0;
                     break;
                 }
@@ -4319,8 +4327,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         if (beforeLength > 0) {
             short backspaceCode = keyboardTranslator.translate(KeyEvent.KEYCODE_DEL, 0, -1);
             for (int i = 0; i < beforeLength; i++) {
-                conn.sendKeyboardInput(backspaceCode, com.limelight.nvstream.input.KeyboardPacket.KEY_DOWN, (byte)0, (byte)0);
-                conn.sendKeyboardInput(backspaceCode, com.limelight.nvstream.input.KeyboardPacket.KEY_UP, (byte)0, (byte)0);
+                conn.sendKeyboardInput(backspaceCode, KeyboardPacket.KEY_DOWN, (byte)0, (byte)0);
+                conn.sendKeyboardInput(backspaceCode, KeyboardPacket.KEY_UP, (byte)0, (byte)0);
             }
         }
         return true;
