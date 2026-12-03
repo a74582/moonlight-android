@@ -18,9 +18,8 @@ import com.limelight.binding.input.GameInputDevice;
 import com.limelight.binding.input.KeyboardTranslator;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.utils.KeyConfigHelper;
-import com.limelight.utils.KeyMapper;
+import com.limelight.binding.input.virtual_controller.keyboard.KeyElementFactory;
 
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -209,23 +208,7 @@ public class GameMenu implements Game.GameMenuCallbacks {
                 if (shortcutFile != null && shortcutFile.data != null && !shortcutFile.data.isEmpty()) {
                     List<KeyConfigHelper.Shortcut> data = shortcutFile.data;
                     for (KeyConfigHelper.Shortcut sc : data) {
-                        List<String> keys = sc.keys;
-                        short[] keyCodes = new short[keys.size()];
-
-                        for (int i = 0; i < keys.size(); i++) {
-                            String code = keys.get(i);
-                            int keycode;
-
-                            if (code.startsWith("0x")) {               // literal hex value
-                                keycode = Integer.parseInt(code.substring(2), 16);
-                            } else if (code.startsWith("VK_")) {       // symbolic constant in KeyMapper
-                                Field field = KeyMapper.class.getDeclaredField(code);
-                                keycode = field.getInt(null);
-                            } else {                                   // unsupported
-                                throw new IllegalArgumentException("Unknown key code: " + code);
-                            }
-                            keyCodes[i] = (short) keycode;
-                        }
+                        short[] keyCodes = KeyElementFactory.parseKeyCodes(sc.keys);
 
                         // Whatever MenuOption looks like in your project
                         MenuOption option = new MenuOption(sc.name, () -> sendKeys(keyCodes));

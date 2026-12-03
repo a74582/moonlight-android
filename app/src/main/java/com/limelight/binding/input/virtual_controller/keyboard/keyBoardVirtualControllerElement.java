@@ -62,6 +62,20 @@ public abstract class keyBoardVirtualControllerElement extends View {
     public boolean enabled = true;
     public boolean hidden = false;
 
+    /**
+     * Definition of a user-created element (see KeyElementFactory), saved with its layout so it
+     * can be rebuilt. Null for built-in elements, which are rebuilt from the catalog.
+     */
+    private JSONObject userDefinition = null;
+
+    public void setUserDefinition(JSONObject definition) {
+        this.userDefinition = definition;
+    }
+
+    public JSONObject getUserDefinition() {
+        return userDefinition;
+    }
+
     private enum Mode {
         Normal,
         Resize,
@@ -404,6 +418,9 @@ public abstract class keyBoardVirtualControllerElement extends View {
         configuration.put("HEIGHT", layoutParams.height);
         configuration.put("ENABLED", enabled);
         configuration.put("HIDDEN", hidden);
+        if (userDefinition != null) {
+            configuration.put("DEF", userDefinition);
+        }
         return configuration;
     }
 

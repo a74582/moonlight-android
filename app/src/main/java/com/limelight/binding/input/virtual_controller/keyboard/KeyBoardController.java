@@ -13,7 +13,6 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Vibrator;
-import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -25,27 +24,21 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import com.limelight.Game;
-import com.limelight.GameMenu;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.binding.input.ControllerHandler;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.preferences.PreferenceConfiguration;
-import com.limelight.utils.KeyConfigHelper;
-import com.limelight.utils.KeyMapper;
 
-import org.json.JSONArray;
-import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.InputStream;
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 public class KeyBoardController {
 
@@ -356,7 +349,9 @@ public class KeyBoardController {
 
         // Apply default layout
         KeyBoardControllerConfigurationLoader.createDefaultLayout(this, context, conn);
+        KeyBoardControllerConfigurationLoader.loadUserElements(this, context, conn);
         KeyBoardControllerConfigurationLoader.loadFromPreferences(this, context);
+        setOpacity(PreferenceConfiguration.readPreferences(context).oscOpacity);
     }
 
     public ControllerMode getControllerMode() {
@@ -412,323 +407,156 @@ public class KeyBoardController {
     }
 
     private void showKeySelectionDialog() {
-        try {
-            InputStream is = context.getAssets().open("config/keyboard.json");
-            int length = is.available();
-            byte[] buffer = new byte[length];
-            is.read(buffer);
-            is.close();
-            String jsonConfig = new String(buffer, "utf8");
-            
-            JSONObject json = new JSONObject(jsonConfig);
-            JSONObject data = json.getJSONObject("data");
-            JSONArray keystrokeList = data.getJSONArray("keystroke");
-            JSONArray mouseList = data.getJSONArray("mouse");
-            JSONArray rockerList = data.getJSONArray("rocker");
-            JSONArray dpadList = data.getJSONArray("dpad");
-
-            List<JSONObject> allItemsList = new ArrayList<>();
-            List<String> keyNamesList = new ArrayList<>();
-
-            // Add keyboard keys
-            for (int i = 0; i < keystrokeList.length(); i++) {
-                JSONObject key = keystrokeList.getJSONObject(i);
-                key.put("type", 0); // keyboard type
-                allItemsList.add(key);
-                keyNamesList.add(key.getString("name"));
-            }
-
-            // Add mouse buttons
-            for (int i = 0; i < mouseList.length(); i++) {
-                JSONObject obj = mouseList.getJSONObject(i);
-                obj.put("type", 1); // mouse type
-                allItemsList.add(obj);
-                keyNamesList.add(obj.getString("name"));
-            }
-
-            // Add rocker (joystick) controls
-            for (int i = 0; i < rockerList.length(); i++) {
-                JSONObject obj = rockerList.getJSONObject(i);
-                obj.put("type", 2); // rocker type
-                allItemsList.add(obj);
-                keyNamesList.add(obj.getString("name") + " (Joystick)");
-            }
-
-            // Add dpad controls
-            for (int i = 0; i < dpadList.length(); i++) {
-                JSONObject obj = dpadList.getJSONObject(i);
-                obj.put("type", 3); // dpad type
-                allItemsList.add(obj);
-                keyNamesList.add(obj.getString("name") + " (D-Pad)");
-            }
-
-            // Load and add custom keys
-            android.content.SharedPreferences preferences = context.getSharedPreferences(GameMenu.PREF_NAME, Context.MODE_PRIVATE);
-            String value = preferences.getString(GameMenu.KEY_NAME, "");
-
-            if (!TextUtils.isEmpty(value)) {
-                try {
-                    KeyConfigHelper.ShortcutFile shortcutFile = KeyConfigHelper.parseShortcutFile(value);
-                    if (shortcutFile != null && shortcutFile.data != null && !shortcutFile.data.isEmpty()) {
-                        List<KeyConfigHelper.Shortcut> shortcutData = shortcutFile.data;
-                        for (int idx = 0; idx < shortcutData.size(); idx++) {
-                            KeyConfigHelper.Shortcut sc = shortcutData.get(idx);
-
-                            String id = (sc.id == null || sc.id.isEmpty()) ? Integer.toString(idx) : sc.id;
-                            String name = sc.name;
-
-                            JSONObject customKey = new JSONObject();
-                            customKey.put("type", 4); // Custom key type
-                            customKey.put("name", name);
-                            customKey.put("elementId", "custom_" + id);
-                            customKey.put("sticky", sc.sticky);
-
-                            JSONArray keyCodesJson = new JSONArray();
-                            for (String code : sc.keys) {
-                                keyCodesJson.put(code);
-                            }
-                            customKey.put("keys", keyCodesJson);
-
-                            allItemsList.add(customKey);
-                            keyNamesList.add(context.getString(R.string.keyboard_key_custom, name));
-                        }
-                    }
-                } catch (Exception e) {
-                    e.printStackTrace();
-                    Toast.makeText(context, "Error loading custom keys: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-                }
-            }
-
-            String[] keyNames = keyNamesList.toArray(new String[0]);
-            boolean[] checkedItems = new boolean[keyNames.length];
-
-            AlertDialog.Builder builder = new AlertDialog.Builder(context);
-            builder.setTitle(context.getString(R.string.keyboard_select_keys));
-            builder.setMultiChoiceItems(keyNames, checkedItems, (dialog, which, isChecked) -> {
-                checkedItems[which] = isChecked;
-            });
-
-            builder.setPositiveButton(context.getString(R.string.keyboard_add), (dialog, which) -> {
-                DisplayMetrics screen = context.getResources().getDisplayMetrics();
-                int height = screen.heightPixels;
-                
-                // Calculate button size using the same logic as createDefaultLayout
-                int BUTTON_SIZE = 10;
-                int w = KeyBoardControllerConfigurationLoader.screenScale(BUTTON_SIZE, height);
-                int maxW = screen.widthPixels / 18;
-
-                if (w > maxW) {
-                    BUTTON_SIZE = KeyBoardControllerConfigurationLoader.screenScaleSwitch(maxW, height);
-                    w = KeyBoardControllerConfigurationLoader.screenScale(BUTTON_SIZE, height);
-                }
-
-                // Every element that already exists, visible or not. Adding a key whose element
-                // already exists must reuse that element; creating a second one with the same
-                // elementId makes both save to the same preference key.
-                Map<String, keyBoardVirtualControllerElement> existingElements = new HashMap<>();
-                for (keyBoardVirtualControllerElement element : elements) {
-                    existingElements.put(element.elementId, element);
-                }
-
-                Set<String> existingElementIds = new HashSet<>();
-                List<Rect> existingPositions = new ArrayList<>();
-                for (keyBoardVirtualControllerElement element : elements) {
-                    if (element.getVisibility() != View.GONE) {
-                        // Create a set of existing element IDs for quick lookup
-                        existingElementIds.add(element.elementId);
-                        // Get current element positions to avoid overlap - include all visible elements
-                        try {
-                            FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) element.getLayoutParams();
-                            if (params != null) {
-                                existingPositions.add(new Rect(
-                                        params.leftMargin,
-                                        params.topMargin,
-                                        params.leftMargin + params.width,
-                                        params.topMargin + params.height
-                                ));
-                            }
-                        } catch (ClassCastException e) {
-                            // If element doesn't have FrameLayout.LayoutParams, try to get position another way
-                            existingPositions.add(new Rect(
-                                    (int) element.getX(),
-                                    (int) element.getY(),
-                                    (int) element.getX() + element.getWidth(),
-                                    (int) element.getY() + element.getHeight()
-                            ));
-                        }
-                    }
-                }
-
-                int elementsAdded = 0;
-                int duplicatesFound = 0;
-                // Add selected keys
-                for (int i = 0; i < checkedItems.length; i++) {
-                    if (checkedItems[i]) {
-                        try {
-                            JSONObject obj = allItemsList.get(i);
-                            int type = obj.optInt("type", 0);
-
-                            // Determine elementId to check for duplicates
-                            String elementId;
-                            if (type == 2 || type == 3 || type == 4) { // Rocker, D-Pad, or Custom
-                                elementId = obj.getString("elementId");
-                            } else { // Keyboard or Mouse
-                                int code = obj.getInt("code");
-                                int switchButton = obj.optInt("switchButton", 0);
-                                elementId = type == 0 ? "key_" + code : "m_" + code;
-                                if (switchButton == 1) {
-                                    elementId = type == 0 ? "key_s_" + code : "m_s_" + code;
-                                }
-                            }
-
-                            // Check for duplicates
-                            if (existingElementIds.contains(elementId)) {
-                                duplicatesFound++;
-                                continue; // Skip this key
-                            }
-
-                            // The element exists but is hidden or disabled: bring it back at a
-                            // free position instead of creating a duplicate.
-                            keyBoardVirtualControllerElement existing = existingElements.get(elementId);
-                            if (existing != null) {
-                                FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) existing.getLayoutParams();
-                                int existingSize = Math.max(params.width, params.height);
-                                Point position = findNonOverlappingPosition(existingPositions, existingSize);
-                                params.leftMargin = position.x;
-                                params.topMargin = position.y;
-                                existing.hidden = false;
-                                existing.enabled = true;
-                                existing.setVisibility(View.VISIBLE);
-                                existing.setLayoutParams(params);
-                                existing.invalidate();
-
-                                existingPositions.add(new Rect(position.x, position.y,
-                                        position.x + params.width, position.y + params.height));
-                                existingElementIds.add(elementId);
-                                elementsAdded++;
-                                vibrate(KeyEvent.ACTION_DOWN);
-                                continue;
-                            }
-
-                            // Calculate element size based on type
-                            int elementSize = (type >= 2) ? (int)(w * 2.5) : w;
-                            
-                            // Find non-overlapping position
-                            Point position = findNonOverlappingPosition(existingPositions, elementSize);
-                            
-                            keyBoardVirtualControllerElement newElement = null;
-                            
-                            if (type == 4) { // Custom Key
-                                String name = obj.getString("name");
-                                boolean sticky = obj.getBoolean("sticky");
-                                JSONArray keysJson = obj.getJSONArray("keys");
-
-                                short[] vkKeyCodes = new short[keysJson.length()];
-                                for (int j = 0; j < keysJson.length(); j++) {
-                                    String code = keysJson.getString(j);
-                                    int keycode;
-                                    if (code.startsWith("0x")) {
-                                        keycode = Integer.parseInt(code.substring(2), 16);
-                                    } else if (code.startsWith("VK_")) {
-                                        Field field = KeyMapper.class.getDeclaredField(code);
-                                        keycode = field.getInt(null);
-                                    } else {
-                                        throw new IllegalArgumentException("Unknown key code: " + code);
-                                    }
-                                    vkKeyCodes[j] = (short) keycode;
-                                }
-
-                                newElement = KeyBoardControllerConfigurationLoader.createCustomButton(
-                                        elementId, vkKeyCodes, 1, name, -1, sticky, this, conn, context
-                                );
-                                addElement(newElement, position.x, position.y, w, w);
-
-                            } else if (type == 2) { // Rocker (joystick)
-                                int[] keys = new int[]{
-                                    obj.getInt("upCode"),
-                                    obj.getInt("downCode"),
-                                    obj.getInt("leftCode"),
-                                    obj.getInt("rightCode"),
-                                    obj.getInt("middleCode")
-                                };
-                                
-                                newElement = KeyBoardControllerConfigurationLoader.createKeyBoardAnalogStickButton(
-                                    this, elementId, context, keys);
-                                addElement(newElement, position.x, position.y, elementSize, elementSize);
-                                
-                            } else if (type == 3) { // D-pad
-                                newElement = KeyBoardControllerConfigurationLoader.createDiaitalPadButton(
-                                    elementId,
-                                    obj.getInt("leftCode"),
-                                    obj.getInt("rightCode"),
-                                    obj.getInt("upCode"),
-                                    obj.getInt("downCode"),
-                                    this, context);
-                                addElement(newElement, position.x, position.y, elementSize, elementSize);
-                                
-                            } else {
-                                String name = obj.getString("name");
-                                int code = obj.getInt("code");
-
-                                if (elementId.equals("m_9") || elementId.equals("m_10") || elementId.equals("m_11")) {
-                                    newElement = KeyBoardControllerConfigurationLoader.createDigitalTouchButton(
-                                        elementId, code, type, 1, name, -1, this, context);
-                                } else {
-                                    newElement = KeyBoardControllerConfigurationLoader.createDigitalButton(
-                                        elementId, code, type, 1, name, -1, 
-                                        PreferenceConfiguration.readPreferences(context).stickyModifierKey && 
-                                        KeyBoardControllerConfigurationLoader.isModifierKey(code), 
-                                        this, context);
-                                }
-                                addElement(newElement, position.x, position.y, w, w);
-                            }
-                            
-                            // Add the new element's position to the existing positions list
-                            existingPositions.add(new Rect(position.x, position.y, 
-                                position.x + elementSize, position.y + elementSize));
-
-                            // Add the new elementId to the set to prevent adding it twice in the same operation
-                            existingElementIds.add(elementId);
-                            
-                            elementsAdded++;
-                            vibrate(KeyEvent.ACTION_DOWN);
-                            
-                        } catch (JSONException e) {
-                            LimeLog.warning("Error adding key: " + e.getMessage());
-                            e.printStackTrace();
-                        } catch (Exception e) {
-                            LimeLog.warning("Unexpected error adding key: " + e.getMessage());
-                            e.printStackTrace();
-                        }
-                    }
-                }
-                
-                // Build feedback message
-                StringBuilder feedback = new StringBuilder();
-                if (elementsAdded > 0) {
-                    KeyBoardControllerConfigurationLoader.saveProfile(KeyBoardController.this, context);
-                    feedback.append(context.getString(R.string.keyboard_keys_added, elementsAdded));
-                }
-                if (duplicatesFound > 0) {
-                    if (feedback.length() > 0) {
-                        feedback.append("\n");
-                    }
-                    feedback.append(context.getString(R.string.keyboard_duplicates_skipped, duplicatesFound));
-                }
-
-                if (feedback.length() > 0) {
-                    Toast.makeText(context, feedback.toString(), Toast.LENGTH_LONG).show();
-                }
-            });
-
-            builder.setNegativeButton(context.getString(R.string.cancel), null);
-            builder.show();
-
-        } catch (Exception e) {
-            LimeLog.warning("Error loading keyboard configuration: " + e.getMessage());
-            e.printStackTrace();
-            Toast.makeText(context, context.getString(R.string.keyboard_load_error, e.getMessage()), Toast.LENGTH_SHORT).show();
+        List<KeyElementFactory.CatalogItem> catalog = KeyElementFactory.loadCatalog(context);
+        if (catalog.isEmpty()) {
+            Toast.makeText(context, context.getString(R.string.keyboard_load_error, "keyboard.json"), Toast.LENGTH_SHORT).show();
+            return;
         }
+
+        String[] keyNames = new String[catalog.size()];
+        for (int i = 0; i < catalog.size(); i++) {
+            keyNames[i] = catalog.get(i).label;
+        }
+        boolean[] checkedItems = new boolean[keyNames.length];
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(context);
+        builder.setTitle(context.getString(R.string.keyboard_select_keys));
+        builder.setMultiChoiceItems(keyNames, checkedItems, (dialog, which, isChecked) -> {
+            checkedItems[which] = isChecked;
+        });
+
+        builder.setPositiveButton(context.getString(R.string.keyboard_add), (dialog, which) -> {
+            int w = KeyElementFactory.buttonSize(context.getResources().getDisplayMetrics());
+            PreferenceConfiguration config = PreferenceConfiguration.readPreferences(context);
+
+            // Every element that already exists, visible or not. Adding a key whose element
+            // already exists must reuse that element; creating a second one with the same
+            // elementId makes both save to the same preference key.
+            Map<String, keyBoardVirtualControllerElement> existingElements = new HashMap<>();
+            Set<String> visibleElementIds = new HashSet<>();
+            for (keyBoardVirtualControllerElement element : elements) {
+                existingElements.put(element.elementId, element);
+                if (element.getVisibility() != View.GONE) {
+                    visibleElementIds.add(element.elementId);
+                }
+            }
+            List<Rect> existingPositions = getVisibleElementBounds();
+
+            int elementsAdded = 0;
+            int duplicatesFound = 0;
+            for (int i = 0; i < checkedItems.length; i++) {
+                if (!checkedItems[i]) {
+                    continue;
+                }
+                KeyElementFactory.CatalogItem item = catalog.get(i);
+
+                if (visibleElementIds.contains(item.elementId)) {
+                    duplicatesFound++;
+                    continue;
+                }
+
+                try {
+                    keyBoardVirtualControllerElement existing = existingElements.get(item.elementId);
+                    if (existing != null) {
+                        // The element exists but is hidden or disabled: bring it back at a
+                        // free position instead of creating a duplicate.
+                        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) existing.getLayoutParams();
+                        Point position = findNonOverlappingPosition(existingPositions, Math.max(params.width, params.height));
+                        params.leftMargin = position.x;
+                        params.topMargin = position.y;
+                        existing.hidden = false;
+                        existing.enabled = true;
+                        existing.setVisibility(View.VISIBLE);
+                        existing.setLayoutParams(params);
+                        existing.invalidate();
+                        existingPositions.add(new Rect(position.x, position.y,
+                                position.x + params.width, position.y + params.height));
+                    } else {
+                        keyBoardVirtualControllerElement newElement =
+                                KeyElementFactory.create(item.elementId, item.def, this, conn, context, config);
+                        if (newElement == null) {
+                            continue;
+                        }
+                        int size = KeyElementFactory.defaultSize(item.def, w);
+                        Point position = findNonOverlappingPosition(existingPositions, size);
+                        addElement(newElement, position.x, position.y, size, size);
+                        newElement.setOpacity(config.oscOpacity);
+                        existingPositions.add(new Rect(position.x, position.y, position.x + size, position.y + size));
+                    }
+
+                    visibleElementIds.add(item.elementId);
+                    elementsAdded++;
+                    vibrate(KeyEvent.ACTION_DOWN);
+                } catch (Exception e) {
+                    LimeLog.warning("Error adding key " + item.elementId + ": " + e);
+                }
+            }
+
+            StringBuilder feedback = new StringBuilder();
+            if (elementsAdded > 0) {
+                KeyBoardControllerConfigurationLoader.saveProfile(KeyBoardController.this, context);
+                feedback.append(context.getString(R.string.keyboard_keys_added, elementsAdded));
+            }
+            if (duplicatesFound > 0) {
+                if (feedback.length() > 0) {
+                    feedback.append("\n");
+                }
+                feedback.append(context.getString(R.string.keyboard_duplicates_skipped, duplicatesFound));
+            }
+            if (feedback.length() > 0) {
+                Toast.makeText(context, feedback.toString(), Toast.LENGTH_LONG).show();
+            }
+        });
+
+        builder.setNegativeButton(context.getString(R.string.cancel), null);
+        builder.show();
+    }
+
+    /**
+     * Adds a new user-created element described by def (see KeyElementFactory) at a free
+     * position, and saves it with the current layout preset.
+     *
+     * @return the new element, or null if the definition couldn't be built
+     */
+    public keyBoardVirtualControllerElement addUserElement(JSONObject def) {
+        String elementId = KeyBoardControllerConfigurationLoader.USER_ELEMENT_PREFIX + UUID.randomUUID();
+        PreferenceConfiguration config = PreferenceConfiguration.readPreferences(context);
+        keyBoardVirtualControllerElement element;
+        try {
+            element = KeyElementFactory.create(elementId, def, this, conn, context, config);
+        } catch (Exception e) {
+            LimeLog.warning("Failed to create special key: " + e);
+            return null;
+        }
+        if (element == null) {
+            return null;
+        }
+
+        element.setUserDefinition(def);
+        int size = KeyElementFactory.defaultSize(def, KeyElementFactory.buttonSize(context.getResources().getDisplayMetrics()));
+        Point position = findNonOverlappingPosition(getVisibleElementBounds(), size);
+        addElement(element, position.x, position.y, size, size);
+        element.setOpacity(config.oscOpacity);
+        KeyBoardControllerConfigurationLoader.saveProfile(this, context);
+        return element;
+    }
+
+    private List<Rect> getVisibleElementBounds() {
+        List<Rect> bounds = new ArrayList<>();
+        for (keyBoardVirtualControllerElement element : elements) {
+            if (element.getVisibility() == View.GONE) {
+                continue;
+            }
+            if (element.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+                FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) element.getLayoutParams();
+                bounds.add(new Rect(params.leftMargin, params.topMargin,
+                        params.leftMargin + params.width, params.topMargin + params.height));
+            } else {
+                bounds.add(new Rect((int) element.getX(), (int) element.getY(),
+                        (int) element.getX() + element.getWidth(), (int) element.getY() + element.getHeight()));
+            }
+        }
+        return bounds;
     }
 
     private Point findNonOverlappingPosition(List<Rect> existingPositions, int elementSize) {

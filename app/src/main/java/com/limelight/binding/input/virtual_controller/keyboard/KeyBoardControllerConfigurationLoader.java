@@ -9,35 +9,30 @@ import static com.limelight.binding.input.KeyboardTranslator.getModifier;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.view.KeyEvent;
-import android.widget.Toast;
 
 import androidx.preference.PreferenceManager;
 
-import com.limelight.GameMenu;
 import com.limelight.LimeLog;
-import com.limelight.R;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.input.KeyboardPacket;
 import com.limelight.preferences.PreferenceConfiguration;
-import com.limelight.utils.KeyConfigHelper;
-import com.limelight.utils.KeyMapper;
 
-import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.InputStream;
-import java.lang.reflect.Field;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public class KeyBoardControllerConfigurationLoader {
     public static final String OSC_PREFERENCE = "keyboard_axi_list";
     public static final String OSC_PREFERENCE_VALUE = "OSC_Keyboard";
+
+    /** Prefix of elements created by the user, whose definition is stored with their layout. */
+    public static final String USER_ELEMENT_PREFIX = "user_";
 
     private static final Set<Integer> MODIFIER_KEY_CODES = new HashSet<>();
 
@@ -128,7 +123,7 @@ public class KeyBoardControllerConfigurationLoader {
 
     }
 
-    private static KeyBoardAnalogStickButtonFree createKeyBoardAnalogStickButton2(final KeyBoardController controller, String elementId, final Context context, int[] keylist) {
+    static KeyBoardAnalogStickButtonFree createKeyBoardAnalogStickButtonFree(final KeyBoardController controller, String elementId, final Context context, int[] keylist) {
 
         KeyBoardAnalogStickButtonFree analogStick = new KeyBoardAnalogStickButtonFree(controller, elementId, context, keylist);
         analogStick.setListener(new KeyBoardAnalogStickButtonFree.KeyBoardAnalogStickListener() {
@@ -348,205 +343,98 @@ public class KeyBoardControllerConfigurationLoader {
         return button;
     }
 
+    // Fixed positions of the built-in joystick and d-pad, in units of the 128x72 grid
+    private static final int DPAD_X = 92;
+    private static final int STICK_X = 4;
+    private static final int STICK_Y = 41;
+    private static final int GRID_COLUMNS = 14;
+
     public static void createDefaultLayout(final KeyBoardController controller, final Context context, final NvConnection conn) {
-
         DisplayMetrics screen = context.getResources().getDisplayMetrics();
-
         PreferenceConfiguration config = PreferenceConfiguration.readPreferences(context);
 
         int height = screen.heightPixels;
-
         int rightDisplacement = screen.widthPixels - screen.heightPixels * 16 / 9;
+        int units = KeyElementFactory.buttonUnits(screen);
+        int w = screenScale(units, height);
 
-        int BUTTON_SIZE = 10;
+        List<KeyElementFactory.CatalogItem> catalog = KeyElementFactory.loadCatalog(context);
 
-        int w = screenScale(BUTTON_SIZE, height);
-
-        int maxW = screen.widthPixels / 18;
-
-        if (w > maxW) {
-            BUTTON_SIZE = screenScaleSwitch(maxW, height);
-            w = screenScale(BUTTON_SIZE, height);
+        // Joysticks and d-pads first, then the button grid, to keep the original stacking order
+        for (KeyElementFactory.CatalogItem item : catalog) {
+            if (item.kind == KeyElementFactory.CatalogItem.Kind.DPAD) {
+                addCatalogElement(item, controller, conn, context, config,
+                        screenScale(DPAD_X, height) + rightDisplacement, screenScale(STICK_Y, height), (int) (w * 2.5));
+            }
+        }
+        for (KeyElementFactory.CatalogItem item : catalog) {
+            if (item.kind == KeyElementFactory.CatalogItem.Kind.JOYSTICK) {
+                addCatalogElement(item, controller, conn, context, config,
+                        screenScale(STICK_X, height), screenScale(STICK_Y, height), (int) (w * 2.5));
+            }
         }
 
-        String result = "";
+        int i = 0;
+        for (KeyElementFactory.CatalogItem item : catalog) {
+            if (item.kind != KeyElementFactory.CatalogItem.Kind.GRID) {
+                continue;
+            }
+            int x = screenScale(1 + (i % GRID_COLUMNS) * units, height);
+            int y = screenScale(units + (i / GRID_COLUMNS) * units, height);
+            addCatalogElement(item, controller, conn, context, config, x, y, w);
+            i++;
+        }
+    }
+
+    private static void addCatalogElement(KeyElementFactory.CatalogItem item, KeyBoardController controller,
+                                          NvConnection conn, Context context, PreferenceConfiguration config,
+                                          int x, int y, int size) {
         try {
-            InputStream is = context.getAssets().open("config/keyboard.json");
-            int lenght = is.available();
-            byte[] buffer = new byte[lenght];
-            is.read(buffer);
-            result = new String(buffer, "utf8");
+            keyBoardVirtualControllerElement element =
+                    KeyElementFactory.create(item.elementId, item.def, controller, conn, context, config);
+            if (element != null) {
+                controller.addElement(element, x, y, size, size);
+            }
         } catch (Exception e) {
-            e.printStackTrace();
+            LimeLog.warning("Failed to create special key " + item.elementId + ": " + e);
         }
-        if (TextUtils.isEmpty(result)) {
-            return;
+    }
+
+    /**
+     * Creates the elements the user added (stored as "user_*" entries with a "DEF" definition
+     * in the current layout preset). Their position, size and state are applied afterwards by
+     * loadFromPreferences(), like for every other element.
+     */
+    public static void loadUserElements(final KeyBoardController controller, final Context context, final NvConnection conn) {
+        String name = PreferenceManager.getDefaultSharedPreferences(context).getString(OSC_PREFERENCE, OSC_PREFERENCE_VALUE);
+        SharedPreferences pref = context.getSharedPreferences(name, Activity.MODE_PRIVATE);
+        PreferenceConfiguration config = PreferenceConfiguration.readPreferences(context);
+
+        for (Map.Entry<String, ?> entry : pref.getAll().entrySet()) {
+            String elementId = entry.getKey();
+            if (!elementId.startsWith(USER_ELEMENT_PREFIX) || !(entry.getValue() instanceof String)) {
+                continue;
+            }
+            try {
+                JSONObject configuration = new JSONObject((String) entry.getValue());
+                JSONObject def = configuration.optJSONObject("DEF");
+                if (def == null) {
+                    continue;
+                }
+                keyBoardVirtualControllerElement element =
+                        KeyElementFactory.create(elementId, def, controller, conn, context, config);
+                if (element == null) {
+                    // Unknown type (e.g. saved by a newer build): leave the entry untouched
+                    continue;
+                }
+                element.setUserDefinition(def);
+                controller.addElement(element,
+                        configuration.getInt("LEFT"), configuration.getInt("TOP"),
+                        configuration.getInt("WIDTH"), configuration.getInt("HEIGHT"));
+            } catch (Exception e) {
+                LimeLog.warning("Failed to load special key " + elementId + ": " + e);
+            }
         }
-        try {
-            JSONObject jsonObject = new JSONObject(result);
-            JSONObject jsonObject1 = jsonObject.getJSONObject("data");
-
-            JSONArray keystrokeList = jsonObject1.getJSONArray("keystroke");
-            JSONArray dpadList = jsonObject1.getJSONArray("dpad");
-            JSONArray rockerList = jsonObject1.getJSONArray("rocker");
-            JSONArray mouseList = jsonObject1.getJSONArray("mouse");
-
-            //十字键
-            for (int i = 0; i < dpadList.length(); i++) {
-                JSONObject obj = dpadList.getJSONObject(i);
-                String code = obj.optString("elementId");
-                int keyCodeLeft = obj.optInt("leftCode");
-                int keyCodeRight = obj.optInt("rightCode");
-                int keyCodeUp = obj.optInt("upCode");
-                int keyCodeDown = obj.optInt("downCode");
-                controller.addElement(createDiaitalPadButton(code, keyCodeLeft, keyCodeRight, keyCodeUp, keyCodeDown, controller, context),
-                        screenScale(92, height) + rightDisplacement,
-                        screenScale(41, height),
-                        (int) (w * 2.5), (int) (w * 2.5)
-                );
-            }
-            //摇杆
-            for (int i = 0; i < rockerList.length(); i++) {
-                JSONObject obj = rockerList.getJSONObject(i);
-                String code = obj.optString("elementId");
-                int keyCodeLeft = obj.optInt("leftCode");
-                int keyCodeRight = obj.optInt("rightCode");
-                int keyCodeUp = obj.optInt("upCode");
-                int keyCodeDown = obj.optInt("downCode");
-                int keyCodeMiddle = obj.optInt("middleCode");
-                int[] keys = new int[]{keyCodeUp, keyCodeDown, keyCodeLeft, keyCodeRight, keyCodeMiddle};
-
-                if (config.enableNewAnalogStick) {
-                    controller.addElement(createKeyBoardAnalogStickButton2(controller, code, context, keys),
-                            screenScale(4, height),
-                            screenScale(41, height),
-                            (int) (w * 2.5), (int) (w * 2.5)
-                    );
-                } else {
-                    controller.addElement(createKeyBoardAnalogStickButton(controller, code, context, keys),
-                            screenScale(4, height),
-                            screenScale(41, height),
-                            (int) (w * 2.5), (int) (w * 2.5)
-                    );
-                }
-            }
-
-            //鼠标按键
-            for (int i = 0; i < mouseList.length(); i++) {
-                JSONObject obj = mouseList.getJSONObject(i);
-                obj.put("type", 1);
-                keystrokeList.put(obj);
-            }
-
-            double buttonSum = 14.0;
-
-            int i;
-
-            //普通按键
-            for (i = 0; i < keystrokeList.length(); i++) {
-                JSONObject obj = keystrokeList.getJSONObject(i);
-
-                String name = obj.optString("name");
-
-                int type = obj.optInt("type");
-
-                int code = obj.optInt("code");
-
-                int switchButton = obj.optInt("switchButton");
-
-                String elementId = type == 0 ? "key_" + code : "m_" + code;
-
-                if (switchButton == 1) {
-                    elementId = type == 0 ? "key_s_" + code : "m_s_" + code;
-                }
-
-                int lastIndex = (int) (i / buttonSum);
-
-                int x = screenScale(1 + (int) (i % buttonSum) * BUTTON_SIZE, height);
-
-                int y = screenScale(BUTTON_SIZE + lastIndex * BUTTON_SIZE, height);
-
-                if (TextUtils.equals("m_9", elementId) || TextUtils.equals("m_10", elementId) || TextUtils.equals("m_11", elementId)) {
-                    controller.addElement(createDigitalTouchButton(elementId, code, type, 1, name, -1, controller, context),
-                            x, y,
-                            w, w
-                    );
-                } else {
-                    controller.addElement(createDigitalButton(elementId, code, type, 1, name, -1, config.stickyModifierKey && isModifierKey(code), controller, context),
-                            x, y,
-                            w, w
-                    );
-                }
-                LimeLog.info("x:" + x + ",y:" + y + ",W&H:" + w + "," + screenScale(BUTTON_SIZE, height));
-            }
-
-            // Custom keys
-            SharedPreferences preferences = context.getSharedPreferences(GameMenu.PREF_NAME, Activity.MODE_PRIVATE);
-            String value = preferences.getString(GameMenu.KEY_NAME, "");
-
-            if (!TextUtils.isEmpty(value)) {
-                try {
-                    KeyConfigHelper.ShortcutFile shortcutFile =
-                            KeyConfigHelper.parseShortcutFile(value);
-
-                    if (shortcutFile != null &&
-                            shortcutFile.data != null &&
-                            !shortcutFile.data.isEmpty()) {
-
-                        List<KeyConfigHelper.Shortcut> data = shortcutFile.data;
-                        for (int idx = 0; idx < data.size(); idx++) {
-                            KeyConfigHelper.Shortcut sc = data.get(idx);
-
-                            String id = (sc.id == null || sc.id.isEmpty())
-                                    ? Integer.toString(idx) : sc.id;
-                            String name = sc.name;                 // may be null
-
-                            List<String> keys = sc.keys;
-                            short[] vkKeyCodes = new short[keys.size()];
-
-                            for (int j = 0; j < keys.size(); j++) {
-                                String code = keys.get(j);
-                                int keycode;
-
-                                if (code.startsWith("0x")) {              // literal hex
-                                    keycode = Integer.parseInt(code.substring(2), 16);
-
-                                } else if (code.startsWith("VK_")) {      // symbolic VK_*
-                                    Field field = KeyMapper.class.getDeclaredField(code);
-                                    keycode = field.getInt(null);
-
-                                } else {
-                                    throw new IllegalArgumentException("Unknown key code: " + code);
-                                }
-                                vkKeyCodes[j] = (short) keycode;
-                            }
-
-                            boolean sticky = sc.sticky;
-
-                            int lastIndex = (int) ((idx + i) / buttonSum);
-
-                            int x = screenScale((int) (1 + ((idx + i) % buttonSum) * BUTTON_SIZE), height);
-                            int y = screenScale(BUTTON_SIZE + lastIndex * BUTTON_SIZE, height);
-
-                            controller.addElement(
-                                    createCustomButton("custom_" + id, vkKeyCodes, 1,
-                                            name, -1, sticky, controller, conn, context),
-                                    x, y,
-                                    w, w
-                            );
-                        }
-                    }
-                } catch (Exception e) {
-                    e.printStackTrace();
-                    Toast.makeText(context, context.getString(R.string.wrong_import_format), Toast.LENGTH_SHORT).show();
-                }
-            }
-
-        } catch (JSONException e) {
-            throw new RuntimeException(e);
-        }
-
-        controller.setOpacity(config.oscOpacity);
     }
 
     public static void saveProfile(final KeyBoardController controller,
