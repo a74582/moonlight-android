@@ -77,8 +77,11 @@ public class KeyBoardDigitalButton extends keyBoardVirtualControllerElement {
         // save current pressed state
         boolean wasPressed = isPressed();
 
-        // check if the movement directly happened on the button
+        // check if the movement directly happened on the button.
+        // Hidden/disabled buttons keep their last on-screen bounds, so they must not count as
+        // being under the finger, or sliding on a button placed over them presses them too.
         if ((this.movingButton == null || movingButton == this.movingButton)
+                && getVisibility() == VISIBLE
                 && this.inRange(x, y)) {
             // set button pressed state depending on moving button pressed state
             if (this.isPressed() != movingButton.isPressed()) {

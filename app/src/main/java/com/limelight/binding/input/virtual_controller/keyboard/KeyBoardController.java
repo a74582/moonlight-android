@@ -522,13 +522,21 @@ public class KeyBoardController {
                     w = KeyBoardControllerConfigurationLoader.screenScale(BUTTON_SIZE, height);
                 }
 
+                // Every element that already exists, visible or not. Adding a key whose element
+                // already exists must reuse that element; creating a second one with the same
+                // elementId makes both save to the same preference key.
+                Map<String, keyBoardVirtualControllerElement> existingElements = new HashMap<>();
+                for (keyBoardVirtualControllerElement element : elements) {
+                    existingElements.put(element.elementId, element);
+                }
+
                 Set<String> existingElementIds = new HashSet<>();
                 List<Rect> existingPositions = new ArrayList<>();
                 for (keyBoardVirtualControllerElement element : elements) {
                     if (element.getVisibility() != View.GONE) {
                         // Create a set of existing element IDs for quick lookup
                         existingElementIds.add(element.elementId);
-                        // Get current element positions to avoid overlap - include ALL elements
+                        // Get current element positions to avoid overlap - include all visible elements
                         try {
                             FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) element.getLayoutParams();
                             if (params != null) {
@@ -578,7 +586,30 @@ public class KeyBoardController {
                                 duplicatesFound++;
                                 continue; // Skip this key
                             }
-                            
+
+                            // The element exists but is hidden or disabled: bring it back at a
+                            // free position instead of creating a duplicate.
+                            keyBoardVirtualControllerElement existing = existingElements.get(elementId);
+                            if (existing != null) {
+                                FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) existing.getLayoutParams();
+                                int existingSize = Math.max(params.width, params.height);
+                                Point position = findNonOverlappingPosition(existingPositions, existingSize);
+                                params.leftMargin = position.x;
+                                params.topMargin = position.y;
+                                existing.hidden = false;
+                                existing.enabled = true;
+                                existing.setVisibility(View.VISIBLE);
+                                existing.setLayoutParams(params);
+                                existing.invalidate();
+
+                                existingPositions.add(new Rect(position.x, position.y,
+                                        position.x + params.width, position.y + params.height));
+                                existingElementIds.add(elementId);
+                                elementsAdded++;
+                                vibrate(KeyEvent.ACTION_DOWN);
+                                continue;
+                            }
+
                             // Calculate element size based on type
                             int elementSize = (type >= 2) ? (int)(w * 2.5) : w;
                             
