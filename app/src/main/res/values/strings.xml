@@ -666,6 +666,15 @@
     <!-- Keyboard -->
     <string name="keyboard_clear_all">Clear All</string>
     <string name="keyboard_add_keys">Add Keys</string>
+    <string name="keyboard_add_wheel">Add Wheel</string>
+    <string name="keyboard_wheel_default_name">Wheel</string>
+    <string name="keyboard_wheel_select_slots">Choose %1$d to %2$d wheel slots</string>
+    <string name="keyboard_wheel_slot_count">A wheel needs %1$d to %2$d slots</string>
+    <string name="keyboard_wheel_edit_slots">Edit wheel slots</string>
+    <string name="keyboard_element_enable">Enable</string>
+    <string name="keyboard_element_disable">Disable</string>
+    <string name="keyboard_element_delete">Delete</string>
+    <string name="keyboard_element_delete_confirm">Delete this element?</string>
     <string name="keyboard_select_keys">Select Keys to Add</string>
     <string name="keyboard_clear_all_confirm_title">Clear All Keys</string>
     <string name="keyboard_clear_all_confirm_message">Are you sure you want to hide all on-screen controls? You can add them back later in configuration mode.</string>

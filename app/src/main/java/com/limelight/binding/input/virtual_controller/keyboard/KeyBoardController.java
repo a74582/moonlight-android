@@ -30,6 +30,8 @@ import com.limelight.binding.input.ControllerHandler;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.preferences.PreferenceConfiguration;
 
+import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
@@ -66,6 +68,7 @@ public class KeyBoardController {
     private Button buttonConfigure = null;
     private Button buttonClearAll = null;
     private Button buttonAddKeys = null;
+    private Button buttonAddWheel = null;
 
     private Vibrator vibrator;
     private List<keyBoardVirtualControllerElement> elements = new ArrayList<>();
@@ -194,6 +197,13 @@ public class KeyBoardController {
             builder.setPositiveButton(context.getString(R.string.yes), (dialog, which) -> {
                 // Instead of removing elements, mark them as hidden
                 for (keyBoardVirtualControllerElement element : elements) {
+                    if (element.getUserDefinition() != null) {
+                        // User-created elements can't be re-added from Add Keys, so only disable
+                        // them: they stay visible (greyed out) in this mode and can be deleted
+                        element.enabled = false;
+                        element.invalidate();
+                        continue;
+                    }
                     element.hidden = true;
                     element.setVisibility(View.GONE);
                 }
@@ -213,11 +223,23 @@ public class KeyBoardController {
         buttonAddKeys.setVisibility(View.GONE);
         buttonAddKeys.setOnClickListener(v -> showKeySelectionDialog());
 
+        // Add Wheel button
+        buttonAddWheel = new Button(context);
+        buttonAddWheel.setBackgroundColor(Color.DKGRAY);
+        buttonAddWheel.setText(context.getString(R.string.keyboard_add_wheel));
+        buttonAddWheel.setAlpha(0.7f);
+        buttonAddWheel.setVisibility(View.GONE);
+        buttonAddWheel.setOnClickListener(v -> showWheelSlotDialog(null));
+
         refreshLayout();
     }
 
     Handler getHandler() {
         return handler;
+    }
+
+    FrameLayout getFrameLayout() {
+        return frame_layout;
     }
 
     public void hide(boolean temporary) {
@@ -280,6 +302,7 @@ public class KeyBoardController {
         frame_layout.removeView(buttonConfigure);
         frame_layout.removeView(buttonClearAll);
         frame_layout.removeView(buttonAddKeys);
+        frame_layout.removeView(buttonAddWheel);
     }
 
     public void setOpacity(int opacity) {
@@ -318,14 +341,16 @@ public class KeyBoardController {
         configParams.topMargin = 15;
         frame_layout.addView(buttonConfigure, configParams);
 
-        // Measure the widths of both buttons
+        // Measure the widths of the edit-mode buttons
         buttonClearAll.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         buttonAddKeys.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        buttonAddWheel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         int clearAllWidth = buttonClearAll.getMeasuredWidth();
         int addKeysWidth = buttonAddKeys.getMeasuredWidth();
-        
+        int addWheelWidth = buttonAddWheel.getMeasuredWidth();
+
         // Calculate center positions
-        int totalWidth = clearAllWidth + addKeysWidth + 3; // 3 pixels spacing
+        int totalWidth = clearAllWidth + addKeysWidth + addWheelWidth + 6; // 3 pixels spacing
         int screenCenter = screen.widthPixels / 2;
         int startX = screenCenter - (totalWidth / 2);
 
@@ -346,6 +371,15 @@ public class KeyBoardController {
         addParams.leftMargin = startX + clearAllWidth + 3; // Position right after Clear All with 3px spacing
         addParams.topMargin = 15;
         frame_layout.addView(buttonAddKeys, addParams);
+
+        // Add Wheel button
+        FrameLayout.LayoutParams wheelParams = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        );
+        wheelParams.leftMargin = addParams.leftMargin + addKeysWidth + 3;
+        wheelParams.topMargin = 15;
+        frame_layout.addView(buttonAddWheel, wheelParams);
 
         // Apply default layout
         KeyBoardControllerConfigurationLoader.createDefaultLayout(this, context, conn);
@@ -404,6 +438,150 @@ public class KeyBoardController {
         int visibility = show ? View.VISIBLE : View.GONE;
         buttonClearAll.setVisibility(visibility);
         buttonAddKeys.setVisibility(visibility);
+        buttonAddWheel.setVisibility(visibility);
+    }
+
+    /**
+     * Picks the slots of a wheel: creates a new wheel when existing is null, otherwise
+     * replaces the slots of that wheel.
+     */
+    private void showWheelSlotDialog(keyBoardVirtualControllerElement existing) {
+        List<KeyElementFactory.CatalogItem> candidates = new ArrayList<>();
+        for (KeyElementFactory.CatalogItem item : KeyElementFactory.loadCatalog(context)) {
+            if (KeyElementFactory.isWheelSlotType(item.def)) {
+                candidates.add(item);
+            }
+        }
+
+        // Pre-check the current slots when editing
+        Set<String> currentSlotIds = new HashSet<>();
+        JSONObject existingDef = existing != null ? existing.getUserDefinition() : null;
+        if (existingDef != null) {
+            JSONArray slots = existingDef.optJSONArray("slots");
+            for (int i = 0; slots != null && i < slots.length(); i++) {
+                JSONObject slot = slots.optJSONObject(i);
+                if (slot != null) {
+                    currentSlotIds.add(slot.optString("id"));
+                }
+            }
+        }
+
+        String[] names = new String[candidates.size()];
+        boolean[] checked = new boolean[candidates.size()];
+        for (int i = 0; i < candidates.size(); i++) {
+            names[i] = candidates.get(i).label;
+            checked[i] = currentSlotIds.contains(candidates.get(i).elementId);
+        }
+
+        new AlertDialog.Builder(context)
+                .setTitle(context.getString(R.string.keyboard_wheel_select_slots,
+                        KeyRadialWheel.MIN_SLOTS, KeyRadialWheel.MAX_SLOTS))
+                .setMultiChoiceItems(names, checked, (dialog, which, isChecked) -> checked[which] = isChecked)
+                .setPositiveButton(existing == null ? R.string.keyboard_add : android.R.string.ok, (dialog, which) -> {
+                    try {
+                        JSONArray slots = new JSONArray();
+                        for (int i = 0; i < candidates.size(); i++) {
+                            if (checked[i]) {
+                                KeyElementFactory.CatalogItem item = candidates.get(i);
+                                slots.put(new JSONObject()
+                                        .put("id", item.elementId)
+                                        .put("name", item.def.optString("name"))
+                                        .put("def", item.def));
+                            }
+                        }
+                        if (slots.length() < KeyRadialWheel.MIN_SLOTS || slots.length() > KeyRadialWheel.MAX_SLOTS) {
+                            Toast.makeText(context, context.getString(R.string.keyboard_wheel_slot_count,
+                                    KeyRadialWheel.MIN_SLOTS, KeyRadialWheel.MAX_SLOTS), Toast.LENGTH_LONG).show();
+                            return;
+                        }
+
+                        if (existing == null) {
+                            JSONObject def = new JSONObject()
+                                    .put("type", KeyElementFactory.TYPE_WHEEL)
+                                    .put("name", context.getString(R.string.keyboard_wheel_default_name))
+                                    .put("slots", slots);
+                            if (addUserElement(def) != null) {
+                                vibrate(KeyEvent.ACTION_DOWN);
+                            }
+                        } else {
+                            JSONObject def = new JSONObject(existingDef.toString()).put("slots", slots);
+                            replaceUserElement(existing, def);
+                        }
+                    } catch (JSONException e) {
+                        LimeLog.warning("Failed to build wheel: " + e);
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /**
+     * Called in the enable/disable mode when a user-created element is tapped: offers
+     * enable/disable, editing (for wheels) and deleting.
+     */
+    void showUserElementMenu(keyBoardVirtualControllerElement element) {
+        JSONObject def = element.getUserDefinition();
+        boolean isWheel = def != null && KeyElementFactory.TYPE_WHEEL.equals(def.optString("type"));
+
+        List<String> labels = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+
+        labels.add(context.getString(element.enabled ? R.string.keyboard_element_disable : R.string.keyboard_element_enable));
+        actions.add(element::toggleEnabled);
+        if (isWheel) {
+            labels.add(context.getString(R.string.keyboard_wheel_edit_slots));
+            actions.add(() -> showWheelSlotDialog(element));
+        }
+        labels.add(context.getString(R.string.keyboard_element_delete));
+        actions.add(() -> new AlertDialog.Builder(context)
+                .setMessage(R.string.keyboard_element_delete_confirm)
+                .setPositiveButton(R.string.yes, (d, w) -> removeUserElement(element))
+                .setNegativeButton(R.string.no, null)
+                .show());
+
+        new AlertDialog.Builder(context)
+                .setItems(labels.toArray(new String[0]), (dialog, which) -> actions.get(which).run())
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /** Deletes a user-created element from the screen and from the saved layout. */
+    private void removeUserElement(keyBoardVirtualControllerElement element) {
+        frame_layout.removeView(element);
+        elements.remove(element);
+        KeyBoardControllerConfigurationLoader.removeFromProfile(context, element.elementId);
+        vibrate(KeyEvent.ACTION_DOWN);
+    }
+
+    /** Rebuilds a user-created element with a new definition, keeping its id, place and state. */
+    private void replaceUserElement(keyBoardVirtualControllerElement old, JSONObject def) {
+        PreferenceConfiguration config = PreferenceConfiguration.readPreferences(context);
+        keyBoardVirtualControllerElement element;
+        try {
+            element = KeyElementFactory.create(old.elementId, def, this, conn, context, config);
+        } catch (Exception e) {
+            LimeLog.warning("Failed to update special key: " + e);
+            return;
+        }
+        if (element == null) {
+            return;
+        }
+        element.setUserDefinition(def);
+        element.enabled = old.enabled;
+        element.hidden = old.hidden;
+        element.setVisibility(old.getVisibility());
+        element.setOpacity(config.oscOpacity);
+
+        FrameLayout.LayoutParams oldParams = (FrameLayout.LayoutParams) old.getLayoutParams();
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(oldParams.width, oldParams.height);
+        params.setMargins(oldParams.leftMargin, oldParams.topMargin, 0, 0);
+
+        int index = elements.indexOf(old);
+        int viewIndex = frame_layout.indexOfChild(old);
+        frame_layout.removeView(old);
+        elements.set(index, element);
+        frame_layout.addView(element, viewIndex, params);
+        KeyBoardControllerConfigurationLoader.saveProfile(this, context);
     }
 
     private void showKeySelectionDialog() {

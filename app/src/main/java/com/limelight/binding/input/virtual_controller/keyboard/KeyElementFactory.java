@@ -38,6 +38,8 @@ import java.util.List;
  *   dpad      {"type":"dpad","up":51,"down":47,"left":29,"right":32}
  *   combo     {"type":"combo","name":"Copy","keys":["VK_LCONTROL","VK_C"],"sticky":false}
  *             Windows VK codes, as "VK_*" names or "0x.." hex
+ *   wheel     {"type":"wheel","name":"Wheel","slots":[{"id":"key_29","name":"A","def":{key/mouse/combo}}, ...]}
+ *             2 to 8 slots; see KeyRadialWheel
  */
 public final class KeyElementFactory {
 
@@ -47,6 +49,7 @@ public final class KeyElementFactory {
     public static final String TYPE_JOYSTICK = "joystick";
     public static final String TYPE_DPAD = "dpad";
     public static final String TYPE_COMBO = "combo";
+    public static final String TYPE_WHEEL = "wheel";
 
     private static final int DEFAULT_BUTTON_UNITS = 10;
 
@@ -189,6 +192,12 @@ public final class KeyElementFactory {
         return items;
     }
 
+    /** Whether a catalog item can be used as a wheel slot (keys, mouse buttons and combos). */
+    public static boolean isWheelSlotType(JSONObject def) {
+        String type = def.optString("type");
+        return TYPE_KEY.equals(type) || TYPE_MOUSE.equals(type) || TYPE_COMBO.equals(type);
+    }
+
     /**
      * Converts custom key names ("VK_*" constants of KeyMapper, or "0x.." hex) into
      * Windows VK codes.
@@ -215,7 +224,7 @@ public final class KeyElementFactory {
         return codes;
     }
 
-    private static List<String> jsonStrings(JSONArray array) throws JSONException {
+    static List<String> jsonStrings(JSONArray array) throws JSONException {
         List<String> list = new ArrayList<>();
         for (int i = 0; i < array.length(); i++) {
             list.add(array.getString(i));
@@ -239,11 +248,14 @@ public final class KeyElementFactory {
         return KeyBoardControllerConfigurationLoader.screenScale(buttonUnits(screen), screen.heightPixels);
     }
 
-    /** Default size of an element: joysticks and d-pads are 2.5 buttons wide. */
+    /** Default size of an element: joysticks and d-pads are 2.5 buttons wide, wheels 1.5. */
     public static int defaultSize(JSONObject def, int buttonSize) {
         String type = def.optString("type");
         if (TYPE_JOYSTICK.equals(type) || TYPE_DPAD.equals(type)) {
             return (int) (buttonSize * 2.5);
+        }
+        if (TYPE_WHEEL.equals(type)) {
+            return (int) (buttonSize * 1.5);
         }
         return buttonSize;
     }
@@ -301,6 +313,8 @@ public final class KeyElementFactory {
                 return KeyBoardControllerConfigurationLoader.createCustomButton(
                         elementId, parseKeyCodes(jsonStrings(def.getJSONArray("keys"))), 1,
                         def.optString("name"), -1, def.optBoolean("sticky"), controller, conn, context);
+            case TYPE_WHEEL:
+                return new KeyRadialWheel(controller, conn, context, elementId, def);
             default:
                 LimeLog.warning("Unknown special key element type: " + type);
                 return null;

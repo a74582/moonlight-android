@@ -444,6 +444,15 @@ public abstract class keyBoardVirtualControllerElement extends View {
     }
 
     protected void actionDisableEnableButton() {
+        if (userDefinition != null) {
+            // User-created elements can also be edited or deleted, so offer a menu
+            virtualController.showUserElementMenu(this);
+            return;
+        }
+        toggleEnabled();
+    }
+
+    void toggleEnabled() {
         enabled = !enabled;
         // In configuration mode, keep the button visible
         if (!hidden && virtualController.getControllerMode() != KeyBoardController.ControllerMode.DisableEnableButtons) {

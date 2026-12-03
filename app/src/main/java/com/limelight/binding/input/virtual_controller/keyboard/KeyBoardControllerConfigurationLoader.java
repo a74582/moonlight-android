@@ -437,6 +437,34 @@ public class KeyBoardControllerConfigurationLoader {
         }
     }
 
+    /**
+     * Presses (down) or releases (up) a combo of Windows VK codes, keeping the modifier flags
+     * consistent: keys go down in order and come up in reverse order.
+     */
+    static void sendCombo(NvConnection conn, short[] keys, boolean down) {
+        byte modifier = 0;
+        if (down) {
+            for (short key : keys) {
+                conn.sendKeyboardInput(key, KeyboardPacket.KEY_DOWN, modifier, (byte) 0);
+                modifier |= getModifier(key);
+            }
+        } else {
+            for (short key : keys) {
+                modifier |= getModifier(key);
+            }
+            for (int i = keys.length - 1; i >= 0; i--) {
+                modifier &= (byte) ~getModifier(keys[i]);
+                conn.sendKeyboardInput(keys[i], KeyboardPacket.KEY_UP, modifier, (byte) 0);
+            }
+        }
+    }
+
+    /** Removes one element's saved entry from the current layout preset. */
+    public static void removeFromProfile(final Context context, final String elementId) {
+        String name = PreferenceManager.getDefaultSharedPreferences(context).getString(OSC_PREFERENCE, OSC_PREFERENCE_VALUE);
+        context.getSharedPreferences(name, Activity.MODE_PRIVATE).edit().remove(elementId).apply();
+    }
+
     public static void saveProfile(final KeyBoardController controller,
                                    final Context context) {
         String name = PreferenceManager.getDefaultSharedPreferences(context).getString(OSC_PREFERENCE, OSC_PREFERENCE_VALUE);
