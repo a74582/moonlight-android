@@ -28,6 +28,7 @@ import com.limelight.utils.Dialog;
 import com.limelight.utils.HelpLauncher;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
+import com.limelight.utils.SpecialKeysButtonHelper;
 import com.limelight.utils.UiHelper;
 
 import android.app.ActivityManager;
@@ -184,6 +185,7 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
                 startActivity(new Intent(PcView.this, ProfilesActivity.class));
             }
         });
+        SpecialKeysButtonHelper.setup(this, findViewById(R.id.specialKeysButton));
 
         // Amazon review didn't like the help button because the wiki was not entirely
         // navigable via the Fire TV remote (though the relevant parts were). Let's hide
@@ -343,6 +345,7 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
     }
 
     private void refreshProfileButton() {
+        SpecialKeysButtonHelper.refresh(this, findViewById(R.id.specialKeysButton));
         ExtendedFloatingActionButton profilesButton = findViewById(R.id.profilesButton);
         // User report Samsung and Xiaomi devices have this problem
         // Why just these two brands have the most problems?
