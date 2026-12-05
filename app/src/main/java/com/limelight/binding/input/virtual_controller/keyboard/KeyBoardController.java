@@ -367,6 +367,11 @@ public class KeyBoardController {
             show();
         }
         currentMode = ControllerMode.Edit;
+        for (keyBoardVirtualControllerElement element : elements) {
+            if (element instanceof KeyBoardDigitalButton) {
+                ((KeyBoardDigitalButton) element).releaseHeld();
+            }
+        }
         showElements();
         showControlButtons(true);
         for (keyBoardVirtualControllerElement element : elements) {
@@ -488,6 +493,14 @@ public class KeyBoardController {
             }
             element.invalidate();
         });
+        if (element instanceof KeyBoardDigitalButton) {
+            KeyBoardDigitalButton button = (KeyBoardDigitalButton) element;
+            labels.add(context.getString(button.isToggle() ? R.string.keyboard_element_make_hold : R.string.keyboard_element_make_toggle));
+            actions.add(() -> {
+                button.setEnableSwitchDown(!button.isToggle());
+                element.invalidate();
+            });
+        }
         if (isWheel) {
             labels.add(context.getString(R.string.keyboard_wheel_edit_slots));
             actions.add(() -> showWheelSlotDialog(element));

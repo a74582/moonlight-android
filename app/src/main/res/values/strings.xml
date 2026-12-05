@@ -678,6 +678,8 @@
     <string name="keyboard_element_remove">Remove</string>
     <string name="keyboard_element_unlock_ratio">Unlock aspect ratio</string>
     <string name="keyboard_element_lock_ratio">Lock aspect ratio</string>
+    <string name="keyboard_element_make_toggle">Make toggle (tap to hold, tap again to release)</string>
+    <string name="keyboard_element_make_hold">Make hold (pressed only while touched)</string>
     <string name="keyboard_edit_done">Done</string>
     <string name="keyboard_edit_hint">Drag to move, drag the corner to resize, tap for options</string>
     <string name="game_menu_edit_keyboard_model">Edit Special keys</string>

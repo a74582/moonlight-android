@@ -11,10 +11,14 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.view.MotionEvent;
+import android.view.View;
 
 import com.limelight.binding.input.virtual_controller.VirtualController;
 import com.limelight.binding.input.virtual_controller.VirtualControllerElement;
 import com.limelight.preferences.PreferenceConfiguration;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -71,6 +75,11 @@ public class KeyBoardDigitalButton extends keyBoardVirtualControllerElement {
     public boolean checkMovement(float x, float y, KeyBoardDigitalButton movingButton) {
         // check if the movement happened in the same layer
         if (movingButton.layer != this.layer) {
+            return false;
+        }
+
+        // A toggled key that is latched down only reacts to its own taps
+        if (enableSwitchDown && switchDown) {
             return false;
         }
 
@@ -193,7 +202,11 @@ public class KeyBoardDigitalButton extends keyBoardVirtualControllerElement {
         }
 
         virtualController.getHandler().removeCallbacks(longClickRunnable);
-        virtualController.getHandler().postDelayed(longClickRunnable, timerLongClickTimeout);
+        // A toggle already latches on tap, so it has no long press. Otherwise holding a toggled
+        // modifier would also make it sticky, and the two would fight over releasing the key.
+        if (!enableSwitchDown) {
+            virtualController.getHandler().postDelayed(longClickRunnable, timerLongClickTimeout);
+        }
     }
 
     private void onLongClickCallback() {
@@ -220,7 +233,52 @@ public class KeyBoardDigitalButton extends keyBoardVirtualControllerElement {
     private boolean enableSwitchDown;
 
     public void setEnableSwitchDown(boolean enableSwitchDown) {
+        if (enableSwitchDown != this.enableSwitchDown) {
+            // Start the new mode from a released key
+            releaseHeld();
+        }
         this.enableSwitchDown = enableSwitchDown;
+    }
+
+    /** True when the key is a toggle: one tap holds it down, the next tap releases it. */
+    public boolean isToggle() {
+        return enableSwitchDown;
+    }
+
+    /** Releases the key if it is latched down, either as a toggle or as a sticky modifier. */
+    public void releaseHeld() {
+        if (switchDown || sticky) {
+            switchDown = false;
+            // The listeners skip the key up while sticky, so clear it first
+            sticky = false;
+            setPressed(false);
+            onReleaseCallback();
+            invalidate();
+        }
+    }
+
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility != VISIBLE) {
+            // Don't leave a key held on the PC once special keys are hidden
+            releaseHeld();
+        }
+    }
+
+    @Override
+    public JSONObject getConfiguration() throws JSONException {
+        JSONObject configuration = super.getConfiguration();
+        configuration.put("TOGGLE", enableSwitchDown);
+        return configuration;
+    }
+
+    @Override
+    public void loadConfiguration(JSONObject configuration) throws JSONException {
+        super.loadConfiguration(configuration);
+        if (configuration.has("TOGGLE")) {
+            setEnableSwitchDown(configuration.getBoolean("TOGGLE"));
+        }
     }
 
     @Override
@@ -233,12 +291,17 @@ public class KeyBoardDigitalButton extends keyBoardVirtualControllerElement {
         switch (action) {
             case MotionEvent.ACTION_DOWN: {
                 movingButton = null;
+                if (enableSwitchDown && switchDown) {
+                    // Second tap on a latched toggle: release it when the finger lifts
+                    switchDown = false;
+                    return true;
+                }
                 setPressed(true);
                 onClickCallback();
 
                 invalidate();
-                if(enableSwitchDown){
-                    switchDown=!switchDown;
+                if (enableSwitchDown) {
+                    switchDown = true;
                 }
                 return true;
             }
@@ -249,7 +312,8 @@ public class KeyBoardDigitalButton extends keyBoardVirtualControllerElement {
             }
             case MotionEvent.ACTION_CANCEL:
             case MotionEvent.ACTION_UP: {
-                if(enableSwitchDown&&switchDown){
+                if (enableSwitchDown && switchDown) {
+                    // First tap on a toggle: keep the key down after the finger lifts
                     return true;
                 }
                 setPressed(false);
