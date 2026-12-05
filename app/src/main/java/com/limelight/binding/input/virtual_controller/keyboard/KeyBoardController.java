@@ -17,7 +17,6 @@ import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
-import android.view.MotionEvent;
 import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -46,9 +45,8 @@ public class KeyBoardController {
 
     public enum ControllerMode {
         Active,
-        MoveButtons,
-        ResizeButtons,
-        DisableEnableButtons
+        // Drag to move, drag the corner handle to resize, tap for the element menu
+        Edit
     }
 
     public boolean shown = false;
@@ -65,7 +63,7 @@ public class KeyBoardController {
 
     private Map<Integer, Runnable> keyEventRunnableMap = new HashMap<>();
 
-    private Button buttonConfigure = null;
+    private Button buttonDone = null;
     private Button buttonClearAll = null;
     private Button buttonAddKeys = null;
     private Button buttonAddWheel = null;
@@ -80,109 +78,6 @@ public class KeyBoardController {
         this.handler = new Handler(Looper.getMainLooper());
 
         this.vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
-
-        // Configure button
-        buttonConfigure = new Button(context);
-        buttonConfigure.setAlpha(0.5f);
-        buttonConfigure.setFocusable(false);
-        buttonConfigure.setBackgroundResource(R.drawable.ic_keyboard_setting);
-
-        // Add long click listener for moving the configure button
-        buttonConfigure.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override
-            public boolean onLongClick(View v) {
-                Toast.makeText(context, context.getString(R.string.keyboard_configure_movable), Toast.LENGTH_SHORT).show();
-                buttonConfigure.setTag("movable");
-                vibrator.vibrate(100); // Give haptic feedback
-                return true;
-            }
-        });
-
-        // Add touch listener for moving
-        buttonConfigure.setOnTouchListener(new View.OnTouchListener() {
-            private float dX, dY;
-            private float lastTouchX, lastTouchY;
-            private boolean isMoving = false;
-
-            @Override
-            public boolean onTouch(View view, MotionEvent event) {
-                if ("movable".equals(view.getTag())) {
-                    switch (event.getAction()) {
-                        case MotionEvent.ACTION_DOWN:
-                            dX = view.getX() - event.getRawX();
-                            dY = view.getY() - event.getRawY();
-                            lastTouchX = event.getRawX();
-                            lastTouchY = event.getRawY();
-                            isMoving = false;
-                            break;
-
-                        case MotionEvent.ACTION_MOVE:
-                            float newX = event.getRawX() + dX;
-                            float newY = event.getRawY() + dY;
-                            
-                            // Check if actually moving (to differentiate from simple touch)
-                            if (Math.abs(event.getRawX() - lastTouchX) > 5 || 
-                                Math.abs(event.getRawY() - lastTouchY) > 5) {
-                                isMoving = true;
-                            }
-                            
-                            if (isMoving) {
-                                // Keep button within screen bounds
-                                newX = Math.max(0, Math.min(newX, frame_layout.getWidth() - view.getWidth()));
-                                newY = Math.max(0, Math.min(newY, frame_layout.getHeight() - view.getHeight()));
-                                
-                                view.setX(newX);
-                                view.setY(newY);
-                            }
-                            break;
-
-                        case MotionEvent.ACTION_UP:
-                            view.setTag(null);
-                            if (!isMoving) {
-                                // If not moving, trigger the click event
-                                view.performClick();
-                            }
-                            break;
-                    }
-                    return true;
-                }
-                return false;
-            }
-        });
-
-        buttonConfigure.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                String message;
-
-                if (currentMode == ControllerMode.Active) {
-                    currentMode = ControllerMode.DisableEnableButtons;
-                    showElements();
-                    showControlButtons(true);
-                    message = context.getString(R.string.configuration_mode_disable_enable_buttons);
-                } else if (currentMode == ControllerMode.DisableEnableButtons) {
-                    currentMode = ControllerMode.MoveButtons;
-                    showEnabledElements();
-                    showControlButtons(false);
-                    message = context.getString(R.string.configuration_mode_move_buttons);
-                } else if (currentMode == ControllerMode.MoveButtons) {
-                    currentMode = ControllerMode.ResizeButtons;
-                    message = context.getString(R.string.configuration_mode_resize_buttons);
-                } else {
-                    currentMode = ControllerMode.Active;
-                    KeyBoardControllerConfigurationLoader.saveProfile(KeyBoardController.this, context);
-                    message = context.getString(R.string.configuration_mode_exiting);
-                }
-
-                Toast.makeText(context, message, Toast.LENGTH_SHORT).show();
-
-                buttonConfigure.invalidate();
-
-                for (keyBoardVirtualControllerElement element : elements) {
-                    element.invalidate();
-                }
-            }
-        });
 
         // Clear All button
         buttonClearAll = new Button(context);
@@ -231,6 +126,14 @@ public class KeyBoardController {
         buttonAddWheel.setVisibility(View.GONE);
         buttonAddWheel.setOnClickListener(v -> showWheelSlotDialog(null));
 
+        // Done button: leaves the edit mode and saves the layout
+        buttonDone = new Button(context);
+        buttonDone.setBackgroundColor(Color.DKGRAY);
+        buttonDone.setText(context.getString(R.string.keyboard_edit_done));
+        buttonDone.setAlpha(0.7f);
+        buttonDone.setVisibility(View.GONE);
+        buttonDone.setOnClickListener(v -> exitEditMode());
+
         refreshLayout();
     }
 
@@ -243,11 +146,13 @@ public class KeyBoardController {
     }
 
     public void hide(boolean temporary) {
+        if (currentMode == ControllerMode.Edit) {
+            exitEditMode();
+        }
         for (keyBoardVirtualControllerElement element : elements) {
             element.setVisibility(View.GONE);
         }
 
-        buttonConfigure.setVisibility(View.GONE);
         if (!temporary) {
             shown = false;
         };
@@ -259,14 +164,13 @@ public class KeyBoardController {
 
     public void show() {
         showEnabledElements();
-        buttonConfigure.setVisibility(View.VISIBLE);
         shown = true;
     }
 
     public void showElements() {
         for (keyBoardVirtualControllerElement element : elements) {
             // In configuration mode, show all non-hidden elements
-            if (currentMode == ControllerMode.DisableEnableButtons) {
+            if (currentMode == ControllerMode.Edit) {
                 element.setVisibility(element.hidden ? View.GONE : View.VISIBLE);
             } else {
                 element.setVisibility((element.hidden || !element.enabled) ? View.GONE : View.VISIBLE);
@@ -277,7 +181,7 @@ public class KeyBoardController {
     public void showEnabledElements() {
         for (keyBoardVirtualControllerElement element : elements) {
             // In configuration mode, show all non-hidden elements
-            if (currentMode == ControllerMode.DisableEnableButtons) {
+            if (currentMode == ControllerMode.Edit) {
                 element.setVisibility(element.hidden ? View.GONE : View.VISIBLE);
             } else {
                 element.setVisibility((!element.hidden && element.enabled) ? View.VISIBLE : View.GONE);
@@ -286,7 +190,7 @@ public class KeyBoardController {
     }
 
     public void toggleVisibility() {
-        if (buttonConfigure.getVisibility() == View.VISIBLE) {
+        if (shown) {
             hide();
         } else {
             show();
@@ -299,10 +203,10 @@ public class KeyBoardController {
         }
         elements.clear();
 
-        frame_layout.removeView(buttonConfigure);
         frame_layout.removeView(buttonClearAll);
         frame_layout.removeView(buttonAddKeys);
         frame_layout.removeView(buttonAddWheel);
+        frame_layout.removeView(buttonDone);
     }
 
     public void setOpacity(int opacity) {
@@ -333,24 +237,19 @@ public class KeyBoardController {
         removeElements();
 
         DisplayMetrics screen = context.getResources().getDisplayMetrics();
-        int buttonSize = (int) (screen.heightPixels * 0.06f);
-
-        // Configure button at original position
-        FrameLayout.LayoutParams configParams = new FrameLayout.LayoutParams(buttonSize, buttonSize);
-        configParams.leftMargin = 20 + buttonSize;
-        configParams.topMargin = 15;
-        frame_layout.addView(buttonConfigure, configParams);
 
         // Measure the widths of the edit-mode buttons
         buttonClearAll.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         buttonAddKeys.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         buttonAddWheel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        buttonDone.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         int clearAllWidth = buttonClearAll.getMeasuredWidth();
         int addKeysWidth = buttonAddKeys.getMeasuredWidth();
         int addWheelWidth = buttonAddWheel.getMeasuredWidth();
+        int doneWidth = buttonDone.getMeasuredWidth();
 
         // Calculate center positions
-        int totalWidth = clearAllWidth + addKeysWidth + addWheelWidth + 6; // 3 pixels spacing
+        int totalWidth = clearAllWidth + addKeysWidth + addWheelWidth + doneWidth + 9; // 3 pixels spacing
         int screenCenter = screen.widthPixels / 2;
         int startX = screenCenter - (totalWidth / 2);
 
@@ -380,6 +279,15 @@ public class KeyBoardController {
         wheelParams.leftMargin = addParams.leftMargin + addKeysWidth + 3;
         wheelParams.topMargin = 15;
         frame_layout.addView(buttonAddWheel, wheelParams);
+
+        // Done button
+        FrameLayout.LayoutParams doneParams = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        );
+        doneParams.leftMargin = wheelParams.leftMargin + addWheelWidth + 3;
+        doneParams.topMargin = 15;
+        frame_layout.addView(buttonDone, doneParams);
 
         // Apply default layout
         KeyBoardControllerConfigurationLoader.createDefaultLayout(this, context, conn);
@@ -439,6 +347,46 @@ public class KeyBoardController {
         buttonClearAll.setVisibility(visibility);
         buttonAddKeys.setVisibility(visibility);
         buttonAddWheel.setVisibility(visibility);
+        buttonDone.setVisibility(visibility);
+        if (show) {
+            // Keep the toolbar above the elements
+            buttonClearAll.bringToFront();
+            buttonAddKeys.bringToFront();
+            buttonAddWheel.bringToFront();
+            buttonDone.bringToFront();
+        }
+    }
+
+    public boolean isEditing() {
+        return currentMode == ControllerMode.Edit;
+    }
+
+    /** Enters the edit mode: elements can be moved, resized and tapped for options. */
+    public void enterEditMode() {
+        if (!shown) {
+            show();
+        }
+        currentMode = ControllerMode.Edit;
+        showElements();
+        showControlButtons(true);
+        for (keyBoardVirtualControllerElement element : elements) {
+            element.invalidate();
+        }
+        Toast.makeText(context, context.getString(R.string.keyboard_edit_hint), Toast.LENGTH_LONG).show();
+    }
+
+    /** Leaves the edit mode and saves the layout. */
+    public void exitEditMode() {
+        if (currentMode != ControllerMode.Edit) {
+            return;
+        }
+        currentMode = ControllerMode.Active;
+        showControlButtons(false);
+        showEnabledElements();
+        KeyBoardControllerConfigurationLoader.saveProfile(this, context);
+        for (keyBoardVirtualControllerElement element : elements) {
+            element.invalidate();
+        }
     }
 
     /**
@@ -516,10 +464,11 @@ public class KeyBoardController {
     }
 
     /**
-     * Called in the enable/disable mode when a user-created element is tapped: offers
-     * enable/disable, editing (for wheels) and deleting.
+     * Called in the edit mode when an element is tapped: offers enable/disable, editing (for
+     * wheels), and removing (built-in elements, which "Add Keys" can bring back) or deleting
+     * (user-created elements).
      */
-    void showUserElementMenu(keyBoardVirtualControllerElement element) {
+    void showElementMenu(keyBoardVirtualControllerElement element) {
         JSONObject def = element.getUserDefinition();
         boolean isWheel = def != null && KeyElementFactory.TYPE_WHEEL.equals(def.optString("type"));
 
@@ -528,16 +477,36 @@ public class KeyBoardController {
 
         labels.add(context.getString(element.enabled ? R.string.keyboard_element_disable : R.string.keyboard_element_enable));
         actions.add(element::toggleEnabled);
+        labels.add(context.getString(element.freeResize ? R.string.keyboard_element_lock_ratio : R.string.keyboard_element_unlock_ratio));
+        actions.add(() -> {
+            if (element.freeResize) {
+                // Locking snaps the element back to its natural shape
+                element.freeResize = false;
+                element.restoreNaturalShape();
+            } else {
+                element.freeResize = true;
+            }
+            element.invalidate();
+        });
         if (isWheel) {
             labels.add(context.getString(R.string.keyboard_wheel_edit_slots));
             actions.add(() -> showWheelSlotDialog(element));
         }
-        labels.add(context.getString(R.string.keyboard_element_delete));
-        actions.add(() -> new AlertDialog.Builder(context)
-                .setMessage(R.string.keyboard_element_delete_confirm)
-                .setPositiveButton(R.string.yes, (d, w) -> removeUserElement(element))
-                .setNegativeButton(R.string.no, null)
-                .show());
+        if (def != null) {
+            labels.add(context.getString(R.string.keyboard_element_delete));
+            actions.add(() -> new AlertDialog.Builder(context)
+                    .setMessage(R.string.keyboard_element_delete_confirm)
+                    .setPositiveButton(R.string.yes, (d, w) -> removeUserElement(element))
+                    .setNegativeButton(R.string.no, null)
+                    .show());
+        } else {
+            labels.add(context.getString(R.string.keyboard_element_remove));
+            actions.add(() -> {
+                element.hidden = true;
+                element.setVisibility(View.GONE);
+                vibrate(KeyEvent.ACTION_DOWN);
+            });
+        }
 
         new AlertDialog.Builder(context)
                 .setItems(labels.toArray(new String[0]), (dialog, which) -> actions.get(which).run())
@@ -636,14 +605,18 @@ public class KeyBoardController {
                 try {
                     keyBoardVirtualControllerElement existing = existingElements.get(item.elementId);
                     if (existing != null) {
-                        // The element exists but is hidden or disabled: bring it back at a
-                        // free position instead of creating a duplicate.
+                        // The element exists but is hidden or disabled: bring it back fresh, at
+                        // its default size and a free position, instead of creating a duplicate.
                         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) existing.getLayoutParams();
-                        Point position = findNonOverlappingPosition(existingPositions, Math.max(params.width, params.height));
+                        int size = KeyElementFactory.defaultSize(item.def, w);
+                        params.width = size;
+                        params.height = size;
+                        Point position = findNonOverlappingPosition(existingPositions, size);
                         params.leftMargin = position.x;
                         params.topMargin = position.y;
                         existing.hidden = false;
                         existing.enabled = true;
+                        existing.freeResize = false;
                         existing.setVisibility(View.VISIBLE);
                         existing.setLayoutParams(params);
                         existing.invalidate();

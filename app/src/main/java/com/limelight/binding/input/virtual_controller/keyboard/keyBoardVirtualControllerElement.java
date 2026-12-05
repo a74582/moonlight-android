@@ -9,10 +9,13 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.util.DisplayMetrics;
+import android.util.TypedValue;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
 
 import com.limelight.Game;
@@ -62,6 +65,9 @@ public abstract class keyBoardVirtualControllerElement extends View {
     public boolean enabled = true;
     public boolean hidden = false;
 
+    /** When false (the default), resizing keeps the element's width/height ratio. */
+    public boolean freeResize = false;
+
     /**
      * Definition of a user-created element (see KeyElementFactory), saved with its layout so it
      * can be rebuilt. Null for built-in elements, which are rebuilt from the catalog.
@@ -83,6 +89,7 @@ public abstract class keyBoardVirtualControllerElement extends View {
     }
 
     private Mode currentMode = Mode.Normal;
+    private boolean dragStarted = false;
 
     private int lastMoveX;
     private int lastMoveY;
@@ -103,7 +110,7 @@ public abstract class keyBoardVirtualControllerElement extends View {
         lastMoveY = newPos_y;
 
         // Only apply snapping in move mode
-        if (virtualController.getControllerMode() == KeyBoardController.ControllerMode.MoveButtons) {
+        if (virtualController.getControllerMode() == KeyBoardController.ControllerMode.Edit) {
             // Convert other elements to array for snapping calculation
             View[] otherViews = new View[virtualController.getElements().size() - 1];
             int index = 0;
@@ -137,20 +144,58 @@ public abstract class keyBoardVirtualControllerElement extends View {
         requestLayout();
     }
 
+    /**
+     * Width / height of the element as designed. Every element type is square today; a
+     * non-square element type would override this.
+     */
+    protected float getNaturalAspectRatio() {
+        return 1f;
+    }
+
+    /** Resizes the element to its natural aspect ratio, keeping its center and about its size. */
+    public void restoreNaturalShape() {
+        FrameLayout.LayoutParams layoutParams = (FrameLayout.LayoutParams) getLayoutParams();
+        int oldWidth = layoutParams.width;
+        int oldHeight = layoutParams.height;
+        float ratio = getNaturalAspectRatio();
+
+        // Keep the area, so the element neither jumps to its longest side nor its shortest
+        double area = (double) oldWidth * oldHeight;
+        int newHeight = Math.max(20, (int) Math.round(Math.sqrt(area / ratio)));
+        int newWidth = Math.max(20, Math.round(newHeight * ratio));
+
+        layoutParams.leftMargin = Math.max(0, layoutParams.leftMargin + (oldWidth - newWidth) / 2);
+        layoutParams.topMargin = Math.max(0, layoutParams.topMargin + (oldHeight - newHeight) / 2);
+        layoutParams.width = newWidth;
+        layoutParams.height = newHeight;
+        requestLayout();
+    }
+
     protected void resizeElement(int pressed_x, int pressed_y, int width, int height) {
         FrameLayout.LayoutParams layoutParams = (FrameLayout.LayoutParams) getLayoutParams();
 
         int newHeight = height + (startSize_y - pressed_y);
         int newWidth = width + (startSize_x - pressed_x);
 
-        layoutParams.height = newHeight > 20 ? newHeight : 20;
-        layoutParams.width = newWidth > 20 ? newWidth : 20;
+        if (!freeResize && startSize_x > 0 && startSize_y > 0) {
+            // Scale evenly: project the dragged size onto the original proportions, so dragging
+            // in any direction smoothly grows or shrinks the element without changing its shape
+            float scale = (float) (newWidth * startSize_x + newHeight * startSize_y)
+                    / (float) (startSize_x * startSize_x + startSize_y * startSize_y);
+            float minScale = 20f / Math.min(startSize_x, startSize_y);
+            scale = Math.max(scale, minScale);
+            layoutParams.width = Math.round(startSize_x * scale);
+            layoutParams.height = Math.round(startSize_y * scale);
+        } else {
+            layoutParams.height = newHeight > 20 ? newHeight : 20;
+            layoutParams.width = newWidth > 20 ? newWidth : 20;
+        }
 
         requestLayout();
     }
 
     protected void checkAndApplyResize() {
-        if (virtualController.getControllerMode() == KeyBoardController.ControllerMode.MoveButtons) {
+        if (virtualController.getControllerMode() == KeyBoardController.ControllerMode.Edit) {
             // Convert other elements to array for overlap check
             View[] otherViews = new View[virtualController.getElements().size() - 1];
             int index = 0;
@@ -178,6 +223,21 @@ public abstract class keyBoardVirtualControllerElement extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         onElementDraw(canvas);
+
+        if (virtualController.getControllerMode() == KeyBoardController.ControllerMode.Edit) {
+            // Resize handle: a filled triangle in the bottom-right corner
+            float handle = getResizeHandleSize();
+            Path path = new Path();
+            path.moveTo(getWidth(), getHeight() - handle);
+            path.lineTo(getWidth(), getHeight());
+            path.lineTo(getWidth() - handle, getHeight());
+            path.close();
+            // Filled when the aspect ratio is locked, outlined when resizing is free
+            paint.setColor(currentMode == Mode.Resize ? configResizeColor : configMoveColor);
+            paint.setStyle(freeResize ? Paint.Style.STROKE : Paint.Style.FILL);
+            paint.setStrokeWidth(getDefaultStrokeWidth());
+            canvas.drawPath(path, paint);
+        }
 
         if (currentMode != Mode.Normal) {
             paint.setColor(configSelectedColor);
@@ -238,12 +298,8 @@ public abstract class keyBoardVirtualControllerElement extends View {
     }
 
     protected int getDefaultColor() {
-        if (virtualController.getControllerMode() == KeyBoardController.ControllerMode.MoveButtons)
-            return configMoveColor;
-        else if (virtualController.getControllerMode() == KeyBoardController.ControllerMode.ResizeButtons)
-            return configResizeColor;
-        else if (virtualController.getControllerMode() == KeyBoardController.ControllerMode.DisableEnableButtons)
-            return enabled ? configSelectedColor: configDisabledColor;
+        if (virtualController.getControllerMode() == KeyBoardController.ControllerMode.Edit)
+            return enabled ? configSelectedColor : configDisabledColor;
         else
             return normalColor;
     }
@@ -325,16 +381,25 @@ public abstract class keyBoardVirtualControllerElement extends View {
                 position_pressed_y = event.getY();
                 startSize_x = getWidth();
                 startSize_y = getHeight();
-
-                if (virtualController.getControllerMode() == KeyBoardController.ControllerMode.MoveButtons)
-                    actionEnableMove();
-                else if (virtualController.getControllerMode() == KeyBoardController.ControllerMode.ResizeButtons)
-                    actionEnableResize();
-                else if (virtualController.getControllerMode() == KeyBoardController.ControllerMode.DisableEnableButtons)
-                    actionDisableEnableButton();
+                dragStarted = false;
+                // Touching the corner handle resizes, anywhere else moves once the finger drags
+                currentMode = isInResizeHandle(event.getX(), event.getY()) ? Mode.Resize : Mode.Normal;
+                invalidate();
                 return true;
             }
             case MotionEvent.ACTION_MOVE: {
+                if (!dragStarted) {
+                    float dx = event.getX() - position_pressed_x;
+                    float dy = event.getY() - position_pressed_y;
+                    int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+                    if (dx * dx + dy * dy < slop * slop) {
+                        return true;
+                    }
+                    dragStarted = true;
+                    if (currentMode == Mode.Normal) {
+                        actionEnableMove();
+                    }
+                }
                 switch (currentMode) {
                     case Move: {
                         moveElement(
@@ -358,11 +423,18 @@ public abstract class keyBoardVirtualControllerElement extends View {
                 }
                 return true;
             }
-            case MotionEvent.ACTION_CANCEL:
             case MotionEvent.ACTION_UP: {
                 if (currentMode == Mode.Move) {
                     checkAndApplyResize();
                 }
+                boolean wasTap = !dragStarted;
+                actionCancel();
+                if (wasTap) {
+                    virtualController.showElementMenu(this);
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_CANCEL: {
                 actionCancel();
                 return true;
             }
@@ -370,6 +442,18 @@ public abstract class keyBoardVirtualControllerElement extends View {
             }
         }
         return true;
+    }
+
+    /** Size of the square resize handle in the bottom-right corner, shown in the edit mode. */
+    private float getResizeHandleSize() {
+        float minSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 18, getResources().getDisplayMetrics());
+        float size = Math.max(Math.min(getWidth(), getHeight()) * 0.35f, minSize);
+        return Math.min(size, Math.min(getWidth(), getHeight()) / 2f);
+    }
+
+    private boolean isInResizeHandle(float x, float y) {
+        float handle = getResizeHandleSize();
+        return x >= getWidth() - handle && y >= getHeight() - handle;
     }
 
     abstract protected void onElementDraw(Canvas canvas);
@@ -418,6 +502,7 @@ public abstract class keyBoardVirtualControllerElement extends View {
         configuration.put("HEIGHT", layoutParams.height);
         configuration.put("ENABLED", enabled);
         configuration.put("HIDDEN", hidden);
+        configuration.put("FREE_RESIZE", freeResize);
         if (userDefinition != null) {
             configuration.put("DEF", userDefinition);
         }
@@ -433,9 +518,14 @@ public abstract class keyBoardVirtualControllerElement extends View {
         layoutParams.height = configuration.getInt("HEIGHT");
         enabled = configuration.getBoolean("ENABLED");
         hidden = configuration.optBoolean("HIDDEN", false);
+        // Layouts saved before the lock existed: treat elements that were already stretched as
+        // unlocked, so "Lock aspect ratio" is offered and snaps them back to shape
+        freeResize = configuration.has("FREE_RESIZE")
+                ? configuration.getBoolean("FREE_RESIZE")
+                : layoutParams.width != layoutParams.height;
         
         // Only hide if not in configuration mode
-        if (virtualController.getControllerMode() != KeyBoardController.ControllerMode.DisableEnableButtons) {
+        if (virtualController.getControllerMode() != KeyBoardController.ControllerMode.Edit) {
             setVisibility(!hidden && enabled ? VISIBLE : GONE);
         } else {
             setVisibility(!hidden ? VISIBLE : GONE);
@@ -443,19 +533,10 @@ public abstract class keyBoardVirtualControllerElement extends View {
         requestLayout();
     }
 
-    protected void actionDisableEnableButton() {
-        if (userDefinition != null) {
-            // User-created elements can also be edited or deleted, so offer a menu
-            virtualController.showUserElementMenu(this);
-            return;
-        }
-        toggleEnabled();
-    }
-
     void toggleEnabled() {
         enabled = !enabled;
         // In configuration mode, keep the button visible
-        if (!hidden && virtualController.getControllerMode() != KeyBoardController.ControllerMode.DisableEnableButtons) {
+        if (!hidden && virtualController.getControllerMode() != KeyBoardController.ControllerMode.Edit) {
             setVisibility(enabled ? VISIBLE : GONE);
         }
         invalidate(); // Redraw to show enabled/disabled state

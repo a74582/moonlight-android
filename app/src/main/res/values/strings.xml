@@ -675,6 +675,12 @@
     <string name="keyboard_element_disable">Disable</string>
     <string name="keyboard_element_delete">Delete</string>
     <string name="keyboard_element_delete_confirm">Delete this element?</string>
+    <string name="keyboard_element_remove">Remove</string>
+    <string name="keyboard_element_unlock_ratio">Unlock aspect ratio</string>
+    <string name="keyboard_element_lock_ratio">Lock aspect ratio</string>
+    <string name="keyboard_edit_done">Done</string>
+    <string name="keyboard_edit_hint">Drag to move, drag the corner to resize, tap for options</string>
+    <string name="game_menu_edit_keyboard_model">Edit Special keys</string>
     <string name="keyboard_select_keys">Select Keys to Add</string>
     <string name="keyboard_clear_all_confirm_title">Clear All Keys</string>
     <string name="keyboard_clear_all_confirm_message">Are you sure you want to hide all on-screen controls? You can add them back later in configuration mode.</string>

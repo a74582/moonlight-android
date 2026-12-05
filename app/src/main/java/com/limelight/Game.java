@@ -1123,6 +1123,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         keyBoardController.toggleVisibility();
     }
 
+    // Opens the edit mode of the special keys (showing them first if needed)
+    public void editKeyboardController() {
+        if (keyBoardController == null) {
+            initKeyboardController();
+        }
+        keyBoardController.enterEditMode();
+    }
+
     public void toggleFullKeyboard() {
         if (isOnExternalDisplay()) {
             ExternalDisplayControlActivity.toggleFullKeyboard();
