@@ -50,7 +50,6 @@ public class KeyRadialWheel extends keyBoardVirtualControllerElement {
     }
 
     private final NvConnection conn;
-    private final String name;
     private final List<Slot> slots = new ArrayList<>();
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -63,7 +62,6 @@ public class KeyRadialWheel extends keyBoardVirtualControllerElement {
                           String elementId, JSONObject def) throws JSONException {
         super(controller, context, elementId);
         this.conn = conn;
-        this.name = def.optString("name", "");
 
         JSONArray slotArray = def.getJSONArray("slots");
         for (int i = 0; i < slotArray.length() && slots.size() < MAX_SLOTS; i++) {
@@ -92,22 +90,31 @@ public class KeyRadialWheel extends keyBoardVirtualControllerElement {
         rect.set(stroke, stroke, getWidth() - stroke, getHeight() - stroke);
         canvas.drawOval(rect, paint);
 
-        // Small ticks around the edge, one per slot, so a wheel is recognizable
-        paint.setStyle(Paint.Style.STROKE);
+        // Each slot's label sits in the direction you drag to pick it
         float cx = getWidth() / 2f, cy = getHeight() / 2f;
         float outer = Math.min(cx, cy) - stroke;
-        float inner = outer * 0.8f;
-        for (int i = 0; i < slots.size(); i++) {
-            double angle = slotAngle(i);
-            float sx = (float) Math.sin(angle), sy = (float) -Math.cos(angle);
-            canvas.drawLine(cx + sx * inner, cy + sy * inner, cx + sx * outer, cy + sy * outer, paint);
-        }
+        int count = slots.size();
+        float labelRadius = count == 1 ? 0 : outer * 0.6f;
+        // Room for one label: the gap to the neighbouring labels, capped by the ring itself
+        float labelSpace = Math.min(2f * labelRadius * (float) Math.sin(Math.PI / count), outer * 0.8f);
 
-        paint.setStyle(Paint.Style.FILL_AND_STROKE);
-        paint.setStrokeWidth(stroke / 2f);
+        paint.setStyle(Paint.Style.FILL);
         paint.setTextAlign(Paint.Align.CENTER);
-        paint.setTextSize(getPercent(getWidth(), 22));
-        canvas.drawText(name, cx, getPercent(getHeight(), 58), paint);
+        for (int i = 0; i < count; i++) {
+            String label = slots.get(i).name;
+            float textSize = labelSpace * 0.6f;
+            paint.setTextSize(textSize);
+            float textWidth = paint.measureText(label);
+            if (textWidth > labelSpace * 0.95f) {
+                // Shrink long labels (e.g. combos) to fit, but keep them readable
+                textSize = Math.max(textSize * labelSpace * 0.95f / textWidth, outer * 0.15f);
+                paint.setTextSize(textSize);
+            }
+            double angle = slotAngle(i);
+            float tx = cx + (float) Math.sin(angle) * labelRadius;
+            float ty = cy - (float) Math.cos(angle) * labelRadius + textSize / 3f;
+            canvas.drawText(label, tx, ty, paint);
+        }
     }
 
     /** Angle of slot i in radians: slot 0 at the top, going clockwise. */
