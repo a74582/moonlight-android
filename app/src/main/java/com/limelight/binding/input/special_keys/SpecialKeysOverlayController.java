@@ -62,11 +62,16 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
     private final SpecialKeysInputDispatcher dispatcher;
     private final Vibrator vibrator;
 
-    /** Dedicated overlay container added once to rootLayout so z-order and cleanup stay isolated. */
-    private final FrameLayout overlayContainer;
+    /**
+     * Attached directly to {@link #rootLayout} (rather than wrapped in a full-screen container)
+     * so Android's ViewGroup touch-splitting allows simultaneous multi-touch between special key
+     * controls (such as a joystick zone on one side) and {@code backgroundTouchView} mouse input
+     * on the rest of the screen.
+     */
     private final EditBackdropView editBackdropView;
     private final HorizontalScrollView toolbarScroll;
     private final LinearLayout opacityBar;
+    private final View.OnLayoutChangeListener rootLayoutListener;
     private TextView layoutButton;
     private TextView opacityButton;
     private TextView snapButton;
@@ -98,14 +103,11 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
         this.dispatcher = new SpecialKeysInputDispatcher(conn, () -> Game.instance != null && Game.instance.connected);
         this.vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
 
-        this.overlayContainer = new FrameLayout(context);
-        this.overlayContainer.setVisibility(View.GONE);
-        this.rootLayout.addView(overlayContainer, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        this.rootLayout.setMotionEventSplittingEnabled(true);
 
         this.editBackdropView = new EditBackdropView(context);
         this.editBackdropView.setVisibility(View.GONE);
-        this.overlayContainer.addView(editBackdropView, new FrameLayout.LayoutParams(
+        this.rootLayout.addView(editBackdropView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         this.toolbarScroll = buildEditToolbar();
@@ -114,7 +116,7 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tbLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         tbLp.topMargin = dp(10);
-        this.overlayContainer.addView(toolbarScroll, tbLp);
+        this.rootLayout.addView(toolbarScroll, tbLp);
 
         this.opacityBar = buildOpacityBar();
         this.opacityBar.setVisibility(View.GONE);
@@ -122,10 +124,10 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         opLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         opLp.topMargin = dp(56);
-        this.overlayContainer.addView(opacityBar, opLp);
+        this.rootLayout.addView(opacityBar, opLp);
 
-        this.overlayContainer.addOnLayoutChangeListener((v, left, top, right, bottom,
-                                                         oldLeft, oldTop, oldRight, oldBottom) -> {
+        this.rootLayoutListener = (v, left, top, right, bottom,
+                                   oldLeft, oldTop, oldRight, oldBottom) -> {
             int w = right - left;
             int h = bottom - top;
             if (w > 0 && h > 0 && (w != lastOverlayWidth || h != lastOverlayHeight)) {
@@ -133,7 +135,8 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
                 lastOverlayHeight = h;
                 relayoutElementViews();
             }
-        });
+        };
+        this.rootLayout.addOnLayoutChangeListener(rootLayoutListener);
 
         setOpacity(repository.getOpacityPercent(PreferenceConfiguration.readPreferences(context).oscOpacity));
         loadActiveLayout();
@@ -149,8 +152,10 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
 
     public void show() {
         shown = true;
-        overlayContainer.setVisibility(View.VISIBLE);
-        overlayContainer.bringToFront();
+        for (SpecialKeyElementView v : elementViews) {
+            v.setVisibility(View.VISIBLE);
+        }
+        normalizeZOrder();
         relayoutElementViews();
     }
 
@@ -159,7 +164,9 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
             exitEditMode();
         }
         releaseAllActiveInputs();
-        overlayContainer.setVisibility(View.GONE);
+        for (SpecialKeyElementView v : elementViews) {
+            v.setVisibility(View.GONE);
+        }
         if (!temporary) {
             shown = false;
         }
@@ -253,7 +260,14 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
     public void destroy() {
         dismissInspector();
         releaseAllActiveInputs();
-        rootLayout.removeView(overlayContainer);
+        rootLayout.removeOnLayoutChangeListener(rootLayoutListener);
+        for (SpecialKeyElementView v : elementViews) {
+            rootLayout.removeView(v);
+        }
+        elementViews.clear();
+        rootLayout.removeView(editBackdropView);
+        rootLayout.removeView(toolbarScroll);
+        rootLayout.removeView(opacityBar);
     }
 
     private void releaseAllActiveInputs() {
@@ -279,7 +293,7 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
 
     private void rebuildElementViews() {
         for (SpecialKeyElementView v : elementViews) {
-            overlayContainer.removeView(v);
+            rootLayout.removeView(v);
         }
         elementViews.clear();
 
@@ -289,8 +303,9 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
         for (ControlElement element : activeLayout.elements) {
             SpecialKeyElementView view = createViewForElement(element);
             if (view != null) {
+                view.setVisibility(shown ? View.VISIBLE : View.GONE);
                 elementViews.add(view);
-                overlayContainer.addView(view, makeLayoutParamsFor(element));
+                rootLayout.addView(view, makeLayoutParamsFor(element));
             }
         }
         normalizeZOrder();
@@ -301,6 +316,14 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
      * pads so buttons placed inside a zone remain tappable, and keeps Edit Mode chrome on top.
      */
     private void normalizeZOrder() {
+        if (editing) {
+            editBackdropView.bringToFront();
+        }
+        for (SpecialKeyElementView v : elementViews) {
+            if (v.getElement().isZone()) {
+                v.bringToFront();
+            }
+        }
         for (SpecialKeyElementView v : elementViews) {
             if (!v.getElement().isZone()) {
                 v.bringToFront();
@@ -720,8 +743,9 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
         activeLayout.elements.add(element);
         SpecialKeyElementView view = createViewForElement(element);
         if (view != null) {
+            view.setVisibility(shown ? View.VISIBLE : View.GONE);
             elementViews.add(view);
-            overlayContainer.addView(view, makeLayoutParamsFor(element));
+            rootLayout.addView(view, makeLayoutParamsFor(element));
         }
         normalizeZOrder();
         persistCurrentLayout();
@@ -746,8 +770,9 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
             activeLayout.elements.add(element);
             SpecialKeyElementView view = createViewForElement(element);
             if (view != null) {
+                view.setVisibility(shown ? View.VISIBLE : View.GONE);
                 elementViews.add(view);
-                overlayContainer.addView(view, makeLayoutParamsFor(element));
+                rootLayout.addView(view, makeLayoutParamsFor(element));
             }
         }
         normalizeZOrder();
@@ -1290,8 +1315,9 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
         activeLayout.elements.add(copy);
         SpecialKeyElementView view = createViewForElement(copy);
         if (view != null) {
+            view.setVisibility(shown ? View.VISIBLE : View.GONE);
             elementViews.add(view);
-            overlayContainer.addView(view, makeLayoutParamsFor(copy));
+            rootLayout.addView(view, makeLayoutParamsFor(copy));
         }
         normalizeZOrder();
         persistCurrentLayout();
@@ -1300,7 +1326,7 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
 
     private void deleteElement(SpecialKeyElementView view) {
         view.releaseActiveInput();
-        overlayContainer.removeView(view);
+        rootLayout.removeView(view);
         elementViews.remove(view);
         if (activeLayout != null) {
             activeLayout.elements.remove(view.getElement());
@@ -1310,7 +1336,7 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
     }
 
     // -------------------------------------------------------------------------
-    // SpecialKeyElementView.Host & OverlayProvider implementation
+    // SpecialKeyElementView.Host implementation
     // -------------------------------------------------------------------------
 
     @Override
@@ -1335,13 +1361,13 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
 
     @Override
     public int getOverlayWidth() {
-        int w = overlayContainer.getWidth();
+        int w = rootLayout.getWidth();
         return w > 0 ? w : context.getResources().getDisplayMetrics().widthPixels;
     }
 
     @Override
     public int getOverlayHeight() {
-        int h = overlayContainer.getHeight();
+        int h = rootLayout.getHeight();
         return h > 0 ? h : context.getResources().getDisplayMetrics().heightPixels;
     }
 
@@ -1367,7 +1393,7 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
     private void performHaptic(int constant) {
         if (vibrator != null && vibrator.hasVibrator()
                 && PreferenceConfiguration.readPreferences(context).enableKeyboardVibrate) {
-            overlayContainer.performHapticFeedback(constant);
+            rootLayout.performHapticFeedback(constant);
         }
     }
 
