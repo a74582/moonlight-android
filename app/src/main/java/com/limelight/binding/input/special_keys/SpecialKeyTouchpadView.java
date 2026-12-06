@@ -58,6 +58,11 @@ public class SpecialKeyTouchpadView extends SpecialKeyElementView {
     }
 
     @Override
+    protected boolean supportsMultiTouch() {
+        return true;
+    }
+
+    @Override
     protected void onActiveDraw(Canvas canvas) {
         float w = getWidth();
         float h = getHeight();

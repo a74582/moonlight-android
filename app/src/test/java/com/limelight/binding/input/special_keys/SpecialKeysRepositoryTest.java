@@ -201,4 +201,28 @@ public class SpecialKeysRepositoryTest {
         assertEquals(SpecialKeyCatalog.ACTION_MOUSE_RIGHT, rRmb.vkCode);
         assertEquals(SpecialKeysModels.BEHAVIOR_TOGGLE, rRmb.behavior);
     }
+
+    @Test
+    public void floatingJoystickZone_roundTripsAndSupportsFullHeightRange() throws Exception {
+        File storage = new File(tempFolder.newFolder(), "layouts.json");
+        SpecialKeysRepository repo = new SpecialKeysRepository(storage);
+
+        SpecialKeysLayout layout = repo.createLayout("Mobile Action");
+        ControlElement zone = ControlElement.createFloatingJoystick(SpecialKeysModels.BINDING_ARROWS, 0.25f, 0.5f);
+        zone.stickSizeRel = 0.34f;
+        zone.updateFromPixelBounds(0, 0, 1200, 1080, 2400, 1080);
+        layout.elements.add(zone);
+        repo.saveLayout(layout);
+
+        SpecialKeysRepository reloaded = new SpecialKeysRepository(storage);
+        ControlElement loaded = reloaded.getActiveLayout().elements.get(0);
+        assertTrue(loaded.isFloatingJoystick());
+        assertTrue(loaded.isZone());
+        assertEquals(SpecialKeysModels.BINDING_ARROWS, loaded.binding);
+        assertEquals(0.34f, loaded.stickSizeRel, 0.01f);
+
+        SpecialKeysModels.PixelBounds bounds = loaded.toPixelBounds(2400, 1080);
+        assertEquals(1200, bounds.width);
+        assertEquals(1080, bounds.height);
+    }
 }

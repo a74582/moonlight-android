@@ -225,7 +225,7 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
         editBackdropView.setVisibility(View.VISIBLE);
         toolbarScroll.setVisibility(View.VISIBLE);
         updateToolbarLabels();
-        toolbarScroll.bringToFront();
+        normalizeZOrder();
         for (SpecialKeyElementView v : elementViews) {
             v.invalidate();
         }
@@ -242,6 +242,7 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
         clearSnapGuides();
         editBackdropView.setVisibility(View.GONE);
         toolbarScroll.setVisibility(View.GONE);
+        normalizeZOrder();
         persistCurrentLayout();
         for (SpecialKeyElementView v : elementViews) {
             v.setSelectedInEdit(false);
@@ -292,6 +293,19 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
                 overlayContainer.addView(view, makeLayoutParamsFor(element));
             }
         }
+        normalizeZOrder();
+    }
+
+    /**
+     * Keeps background zone controls (such as Floating Joystick Zones) behind regular keys and
+     * pads so buttons placed inside a zone remain tappable, and keeps Edit Mode chrome on top.
+     */
+    private void normalizeZOrder() {
+        for (SpecialKeyElementView v : elementViews) {
+            if (!v.getElement().isZone()) {
+                v.bringToFront();
+            }
+        }
         if (editing) {
             toolbarScroll.bringToFront();
             if (opacityBarVisible) {
@@ -311,7 +325,7 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
         if (element.isTouchpad()) {
             return new SpecialKeyTouchpadView(context, this, dispatcher, element);
         }
-        if (element.isJoystick()) {
+        if (element.isJoystick() || element.isFloatingJoystick()) {
             return new SpecialKeyJoystickView(context, this, dispatcher, element);
         }
         if (element.isDpad()) {
@@ -680,6 +694,11 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
             }
 
             @Override
+            public void onAddFloatingJoystick() {
+                addSingleControlElement(ControlElement.createFloatingJoystick(SpecialKeysModels.BINDING_WASD, 0.24f, 0.62f));
+            }
+
+            @Override
             public void onAddDpad() {
                 addSingleControlElement(ControlElement.createDpad(SpecialKeysModels.BINDING_ARROWS, 0.22f, 0.68f));
             }
@@ -692,9 +711,11 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
         }
         int overlayW = getOverlayWidth();
         int overlayH = getOverlayHeight();
-        PixelBounds defaultSize = element.toPixelBounds(overlayW, overlayH);
-        int[] pos = findFreePosition(collectElementBounds(), defaultSize.width, defaultSize.height, overlayW, overlayH);
-        element.updateFromPixelBounds(pos[0], pos[1], defaultSize.width, defaultSize.height, overlayW, overlayH);
+        if (!element.isZone()) {
+            PixelBounds defaultSize = element.toPixelBounds(overlayW, overlayH);
+            int[] pos = findFreePosition(collectElementBounds(), defaultSize.width, defaultSize.height, overlayW, overlayH);
+            element.updateFromPixelBounds(pos[0], pos[1], defaultSize.width, defaultSize.height, overlayW, overlayH);
+        }
 
         activeLayout.elements.add(element);
         SpecialKeyElementView view = createViewForElement(element);
@@ -702,7 +723,7 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
             elementViews.add(view);
             overlayContainer.addView(view, makeLayoutParamsFor(element));
         }
-        toolbarScroll.bringToFront();
+        normalizeZOrder();
         persistCurrentLayout();
         vibrateDown();
     }
@@ -729,7 +750,7 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
                 overlayContainer.addView(view, makeLayoutParamsFor(element));
             }
         }
-        toolbarScroll.bringToFront();
+        normalizeZOrder();
         persistCurrentLayout();
         vibrateDown();
     }
@@ -764,6 +785,9 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
         int w = getOverlayWidth();
         int h = getOverlayHeight();
         for (SpecialKeyElementView v : elementViews) {
+            if (v.getElement().isZone()) {
+                continue;
+            }
             PixelBounds b = v.getElement().toPixelBounds(w, h);
             rects.add(new Rect(b.left, b.top, b.left + b.width, b.top + b.height));
         }
@@ -961,8 +985,8 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
             card.addView(tapBtn, tapLp);
         }
 
-        // Joystick & D-Pad directional binding (WASD / Arrows)
-        if (elem.isJoystick() || elem.isDpad()) {
+        // Joystick, Floating Joystick Zone & D-Pad directional binding (WASD / Arrows)
+        if (elem.isJoystick() || elem.isFloatingJoystick() || elem.isDpad()) {
             card.addView(makeSectionHeader(R.string.special_keys_inspector_binding));
             String currentBinding = elem.binding != null
                     ? elem.binding
@@ -979,7 +1003,59 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
                     }));
         }
 
-        // Joystick Fixed vs Floating origin
+        // Floating Joystick Zone: configurable spawned stick diameter (independent of zone size)
+        if (elem.isFloatingJoystick()) {
+            card.addView(makeSectionHeader(R.string.special_keys_inspector_stick_size));
+            LinearLayout sizeRow = new LinearLayout(context);
+            sizeRow.setOrientation(LinearLayout.HORIZONTAL);
+            sizeRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            int currentPct = Math.round(SpecialKeysModels.clamp(
+                    elem.stickSizeRel > 0f ? elem.stickSizeRel : SpecialKeysModels.DEFAULT_STICK_SIZE_REL,
+                    SpecialKeysModels.MIN_STICK_SIZE_REL,
+                    SpecialKeysModels.MAX_STICK_SIZE_REL) * 100f);
+            int minPct = Math.round(SpecialKeysModels.MIN_STICK_SIZE_REL * 100f);
+            int maxPct = Math.round(SpecialKeysModels.MAX_STICK_SIZE_REL * 100f);
+
+            TextView sizeValue = new TextView(context);
+            sizeValue.setText(context.getString(R.string.special_keys_stick_size_percent, currentPct));
+            sizeValue.setTextColor(0xFF38BDF8);
+            sizeValue.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            sizeValue.setTypeface(Typeface.DEFAULT_BOLD);
+            sizeValue.setMinWidth(dp(40));
+            sizeValue.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+
+            SeekBar sizeSeek = new SeekBar(context);
+            sizeSeek.setMax(maxPct - minPct);
+            sizeSeek.setProgress(currentPct - minPct);
+            sizeSeek.setProgressTintList(ColorStateList.valueOf(0xFF38BDF8));
+            sizeSeek.setThumbTintList(ColorStateList.valueOf(0xFF38BDF8));
+            sizeSeek.setProgressBackgroundTintList(ColorStateList.valueOf(0x44FFFFFF));
+            sizeSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                    if (fromUser) {
+                        int pct = minPct + progress;
+                        elem.stickSizeRel = pct / 100f;
+                        sizeValue.setText(context.getString(R.string.special_keys_stick_size_percent, pct));
+                        targetView.invalidate();
+                    }
+                }
+
+                @Override
+                public void onStartTrackingTouch(SeekBar seekBar) {}
+
+                @Override
+                public void onStopTrackingTouch(SeekBar seekBar) {
+                    persistCurrentLayout();
+                }
+            });
+            sizeRow.addView(sizeSeek, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            sizeRow.addView(sizeValue);
+            card.addView(sizeRow);
+        }
+
+        // Fixed Joystick: Fixed vs Floating origin
         if (elem.isJoystick()) {
             card.addView(makeSectionHeader(R.string.special_keys_inspector_stick_mode));
             card.addView(buildSegmentedRow(
@@ -1128,6 +1204,9 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
         if (elem.isJoystick()) {
             return context.getString(R.string.special_keys_inspector_joystick_title);
         }
+        if (elem.isFloatingJoystick()) {
+            return context.getString(R.string.special_keys_inspector_floating_joystick_title);
+        }
         if (elem.isDpad()) {
             return context.getString(R.string.special_keys_inspector_dpad_title);
         }
@@ -1214,7 +1293,7 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
             elementViews.add(view);
             overlayContainer.addView(view, makeLayoutParamsFor(copy));
         }
-        toolbarScroll.bringToFront();
+        normalizeZOrder();
         persistCurrentLayout();
         vibrateTick();
     }
@@ -1295,7 +1374,7 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
     @Override
     public void onElementGeometryChanged(SpecialKeyElementView view, boolean finished) {
         if (finished) {
-            toolbarScroll.bringToFront();
+            normalizeZOrder();
             persistCurrentLayout();
         }
     }

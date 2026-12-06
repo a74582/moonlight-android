@@ -130,14 +130,21 @@ public abstract class SpecialKeyElementView extends View {
         canvas.drawPath(handlePath, editPaint);
     }
 
+    /** Override to return true when active mode tracks multiple pointers (e.g. 2-finger scroll). */
+    protected boolean supportsMultiTouch() {
+        return false;
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        // Ignore secondary pointers targeting this view
+        if (!host.isEditMode()) {
+            if (!supportsMultiTouch() && event.getActionIndex() != 0) {
+                return true;
+            }
+            return onActiveTouchEvent(event);
+        }
         if (event.getActionIndex() != 0) {
             return true;
-        }
-        if (!host.isEditMode()) {
-            return onActiveTouchEvent(event);
         }
         return handleEditTouchEvent(event);
     }
@@ -156,7 +163,9 @@ public abstract class SpecialKeyElementView extends View {
                 editGesture = isInResizeHandle(event.getX(), event.getY())
                         ? EditGesture.RESIZE
                         : EditGesture.MOVE;
-                bringToFront();
+                if (!element.isZone()) {
+                    bringToFront();
+                }
                 invalidate();
                 return true;
             }
@@ -236,8 +245,8 @@ public abstract class SpecialKeyElementView extends View {
         int shortEdge = Math.max(1, Math.min(containerW, containerH));
         int minPx = Math.max(Math.round(SpecialKeyStyle.dp(getContext(), 32f)),
                 Math.round(SpecialKeysModels.MIN_SIZE_REL * shortEdge));
-        int maxH = Math.min(containerH - lp.topMargin, Math.round(SpecialKeysModels.MAX_SIZE_REL * shortEdge));
-        int maxW = Math.min(containerW - lp.leftMargin, Math.round(SpecialKeysModels.MAX_SIZE_REL * 2.5f * shortEdge));
+        int maxH = Math.min(containerH - lp.topMargin, Math.round(element.maxHeightRel() * shortEdge));
+        int maxW = Math.min(containerW - lp.leftMargin, Math.round(element.maxWidthRel() * shortEdge));
 
         int rawW = startWidth + dx;
         int rawH = startHeight + dy;

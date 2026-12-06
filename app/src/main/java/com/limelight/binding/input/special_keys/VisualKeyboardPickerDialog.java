@@ -43,6 +43,7 @@ public class VisualKeyboardPickerDialog {
         void onAddWheel(List<KeySpec> selectedKeys);
         void onAddTouchpad();
         void onAddJoystick();
+        void onAddFloatingJoystick();
         void onAddDpad();
     }
 
@@ -427,6 +428,16 @@ public class VisualKeyboardPickerDialog {
                     () -> {
                         dismiss();
                         listener.onAddJoystick();
+                    }));
+
+            padsCol.addView(makeControlPadCard(
+                    "⊹",
+                    R.string.special_keys_pad_floating_joystick_title,
+                    R.string.special_keys_pad_floating_joystick_desc,
+                    compactHeight,
+                    () -> {
+                        dismiss();
+                        listener.onAddFloatingJoystick();
                     }));
 
             padsCol.addView(makeControlPadCard(

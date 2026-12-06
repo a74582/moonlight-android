@@ -24,6 +24,7 @@ public final class SpecialKeysModels {
     public static final String TYPE_WHEEL = "wheel";
     public static final String TYPE_TOUCHPAD = "touchpad";
     public static final String TYPE_JOYSTICK = "joystick";
+    public static final String TYPE_FLOATING_JOYSTICK = "floating_joystick";
     public static final String TYPE_DPAD = "dpad";
 
     public static final String BEHAVIOR_HOLD = "hold";
@@ -45,11 +46,18 @@ public final class SpecialKeysModels {
     /** Default diameter of a radial wheel as a fraction of min(overlayWidth, overlayHeight). */
     public static final float DEFAULT_WHEEL_SIZE_REL = 0.24f;
     public static final float DEFAULT_JOYSTICK_SIZE_REL = 0.30f;
+    public static final float DEFAULT_FLOATING_ZONE_WIDTH_REL = 0.72f;
+    public static final float DEFAULT_FLOATING_ZONE_HEIGHT_REL = 0.65f;
+    public static final float DEFAULT_STICK_SIZE_REL = 0.28f;
+    public static final float MIN_STICK_SIZE_REL = 0.16f;
+    public static final float MAX_STICK_SIZE_REL = 0.44f;
     public static final float DEFAULT_DPAD_SIZE_REL = 0.28f;
     public static final float DEFAULT_TOUCHPAD_WIDTH_REL = 0.44f;
     public static final float DEFAULT_TOUCHPAD_HEIGHT_REL = 0.34f;
     public static final float MIN_SIZE_REL = 0.06f;
     public static final float MAX_SIZE_REL = 0.75f;
+    public static final float MAX_ZONE_HEIGHT_REL = 1.0f;
+    public static final float MAX_ZONE_WIDTH_REL = 3.0f;
 
     private SpecialKeysModels() {}
 
@@ -190,6 +198,10 @@ public final class SpecialKeysModels {
         @SerializedName("floating")
         public boolean floating = false;
 
+        /** For TYPE_FLOATING_JOYSTICK: diameter of the spawned stick as a fraction of shortEdge. */
+        @SerializedName("stickSizeRel")
+        public float stickSizeRel = DEFAULT_STICK_SIZE_REL;
+
         /** For TYPE_TOUCHPAD: pointer movement multiplier (0.25..3.0). */
         @SerializedName("sensitivity")
         public float sensitivity = 1.0f;
@@ -262,6 +274,22 @@ public final class SpecialKeysModels {
             return e;
         }
 
+        public static ControlElement createFloatingJoystick(String binding, float centerX, float centerY) {
+            ControlElement e = new ControlElement();
+            e.id = UUID.randomUUID().toString();
+            e.type = TYPE_FLOATING_JOYSTICK;
+            e.binding = BINDING_ARROWS.equals(binding) ? BINDING_ARROWS : BINDING_WASD;
+            e.floating = true;
+            e.label = BINDING_ARROWS.equals(e.binding) ? "Arrows" : "WASD";
+            e.centerX = clamp(centerX, 0.05f, 0.95f);
+            e.centerY = clamp(centerY, 0.05f, 0.95f);
+            e.widthRel = DEFAULT_FLOATING_ZONE_WIDTH_REL;
+            e.heightRel = DEFAULT_FLOATING_ZONE_HEIGHT_REL;
+            e.stickSizeRel = DEFAULT_STICK_SIZE_REL;
+            e.freeResize = true;
+            return e;
+        }
+
         public static ControlElement createDpad(String binding, float centerX, float centerY) {
             ControlElement e = new ControlElement();
             e.id = UUID.randomUUID().toString();
@@ -291,6 +319,7 @@ public final class SpecialKeysModels {
             c.vkCode = vkCode;
             c.binding = binding;
             c.floating = floating;
+            c.stickSizeRel = stickSizeRel;
             c.sensitivity = sensitivity;
             c.tapToClick = tapToClick;
             if (slots != null) {
@@ -318,13 +347,33 @@ public final class SpecialKeysModels {
             return TYPE_JOYSTICK.equals(type);
         }
 
+        public boolean isFloatingJoystick() {
+            return TYPE_FLOATING_JOYSTICK.equals(type);
+        }
+
         public boolean isDpad() {
             return TYPE_DPAD.equals(type);
+        }
+
+        /** True for background activation zones that sit behind buttons and can resize up to full screen. */
+        public boolean isZone() {
+            return isFloatingJoystick();
+        }
+
+        public float maxWidthRel() {
+            return isZone() ? MAX_ZONE_WIDTH_REL : MAX_SIZE_REL * 2.5f;
+        }
+
+        public float maxHeightRel() {
+            return isZone() ? MAX_ZONE_HEIGHT_REL : MAX_SIZE_REL;
         }
 
         public float naturalAspectRatio() {
             if (isWheel() || isJoystick() || isDpad()) {
                 return 1.0f;
+            }
+            if (isFloatingJoystick()) {
+                return DEFAULT_FLOATING_ZONE_WIDTH_REL / DEFAULT_FLOATING_ZONE_HEIGHT_REL;
             }
             if (isTouchpad()) {
                 return DEFAULT_TOUCHPAD_WIDTH_REL / DEFAULT_TOUCHPAD_HEIGHT_REL;
@@ -336,8 +385,8 @@ public final class SpecialKeysModels {
         @NonNull
         public PixelBounds toPixelBounds(int containerWidth, int containerHeight) {
             int shortEdge = Math.max(1, Math.min(containerWidth, containerHeight));
-            float clampedWRel = clamp(widthRel > 0 ? widthRel : DEFAULT_KEY_HEIGHT_REL, MIN_SIZE_REL, MAX_SIZE_REL * 2.5f);
-            float clampedHRel = clamp(heightRel > 0 ? heightRel : DEFAULT_KEY_HEIGHT_REL, MIN_SIZE_REL, MAX_SIZE_REL);
+            float clampedWRel = clamp(widthRel > 0 ? widthRel : DEFAULT_KEY_HEIGHT_REL, MIN_SIZE_REL, maxWidthRel());
+            float clampedHRel = clamp(heightRel > 0 ? heightRel : DEFAULT_KEY_HEIGHT_REL, MIN_SIZE_REL, maxHeightRel());
             int w = Math.max(24, Math.min(containerWidth, Math.round(clampedWRel * shortEdge)));
             int h = Math.max(24, Math.min(containerHeight, Math.round(clampedHRel * shortEdge)));
             int left = Math.round(centerX * containerWidth - w / 2f);
@@ -354,8 +403,8 @@ public final class SpecialKeysModels {
                 return;
             }
             int shortEdge = Math.max(1, Math.min(containerWidth, containerHeight));
-            widthRel = clamp(width / (float) shortEdge, MIN_SIZE_REL, MAX_SIZE_REL * 2.5f);
-            heightRel = clamp(height / (float) shortEdge, MIN_SIZE_REL, MAX_SIZE_REL);
+            widthRel = clamp(width / (float) shortEdge, MIN_SIZE_REL, maxWidthRel());
+            heightRel = clamp(height / (float) shortEdge, MIN_SIZE_REL, maxHeightRel());
             centerX = clamp((left + width / 2f) / containerWidth, 0f, 1f);
             centerY = clamp((top + height / 2f) / containerHeight, 0f, 1f);
         }
@@ -366,8 +415,8 @@ public final class SpecialKeysModels {
             double area = (double) Math.max(MIN_SIZE_REL, widthRel) * Math.max(MIN_SIZE_REL, heightRel);
             float newH = (float) Math.sqrt(area / ratio);
             float newW = newH * ratio;
-            heightRel = clamp(newH, MIN_SIZE_REL, MAX_SIZE_REL);
-            widthRel = clamp(newW, MIN_SIZE_REL, MAX_SIZE_REL * 2.5f);
+            heightRel = clamp(newH, MIN_SIZE_REL, maxHeightRel());
+            widthRel = clamp(newW, MIN_SIZE_REL, maxWidthRel());
         }
     }
 

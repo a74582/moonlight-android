@@ -32,4 +32,16 @@ public class SpecialKeyDirectionTest {
         assertEquals(DIR_DOWN | DIR_LEFT, SpecialKeyJoystickView.computeDirectionMask(-60f, 60f, 100f));
         assertEquals(DIR_LEFT | DIR_UP, SpecialKeyJoystickView.computeDirectionMask(-60f, -60f, 100f));
     }
+
+    @Test
+    public void clampSpawnOrigin_spawnsAtTapInsideZoneAndClampsNearEdges() {
+        // Middle of a 600px zone with 100px stick radius: spawns at exact touch point
+        assertEquals(320f, SpecialKeyJoystickView.clampSpawnOrigin(320f, 600f, 100f), 0.01f);
+        // Near left/top edge: clamped to margin so stick ring stays unclipped
+        assertEquals(100f, SpecialKeyJoystickView.clampSpawnOrigin(15f, 600f, 100f), 0.01f);
+        // Near right/bottom edge: clamped to span - margin
+        assertEquals(500f, SpecialKeyJoystickView.clampSpawnOrigin(585f, 600f, 100f), 0.01f);
+        // Very narrow zone smaller than 2*margin: centers cleanly
+        assertEquals(80f, SpecialKeyJoystickView.clampSpawnOrigin(20f, 160f, 100f), 0.01f);
+    }
 }
