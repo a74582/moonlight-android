@@ -154,4 +154,51 @@ public class SpecialKeysRepositoryTest {
         SpecialKeysRepository reloaded = new SpecialKeysRepository(storage);
         assertEquals(42, reloaded.getOpacityPercent(80));
     }
+
+    @Test
+    public void phase2Controls_touchpadJoystickDpadAndMouseButtonsRoundTrip() throws Exception {
+        File storage = new File(tempFolder.newFolder(), "layouts.json");
+        SpecialKeysRepository repo = new SpecialKeysRepository(storage);
+
+        SpecialKeysLayout layout = repo.createLayout("Shooter Controls");
+        ControlElement touchpad = ControlElement.createTouchpad(0.75f, 0.55f);
+        touchpad.sensitivity = 1.8f;
+        touchpad.tapToClick = false;
+        layout.elements.add(touchpad);
+
+        ControlElement joystick = ControlElement.createJoystick(SpecialKeysModels.BINDING_ARROWS, true, 0.2f, 0.7f);
+        layout.elements.add(joystick);
+
+        ControlElement dpad = ControlElement.createDpad(SpecialKeysModels.BINDING_WASD, 0.3f, 0.3f);
+        layout.elements.add(dpad);
+
+        ControlElement rmb = ControlElement.createKey(SpecialKeyCatalog.ACTION_MOUSE_RIGHT, "ADS", 0.85f, 0.25f);
+        rmb.behavior = SpecialKeysModels.BEHAVIOR_TOGGLE;
+        layout.elements.add(rmb);
+
+        repo.saveLayout(layout);
+
+        SpecialKeysRepository reloaded = new SpecialKeysRepository(storage);
+        SpecialKeysLayout active = reloaded.getActiveLayout();
+        assertEquals(4, active.elements.size());
+
+        ControlElement rTouchpad = active.elements.get(0);
+        assertTrue(rTouchpad.isTouchpad());
+        assertEquals(1.8f, rTouchpad.sensitivity, 0.01f);
+        assertFalse(rTouchpad.tapToClick);
+
+        ControlElement rJoystick = active.elements.get(1);
+        assertTrue(rJoystick.isJoystick());
+        assertEquals(SpecialKeysModels.BINDING_ARROWS, rJoystick.binding);
+        assertTrue(rJoystick.floating);
+
+        ControlElement rDpad = active.elements.get(2);
+        assertTrue(rDpad.isDpad());
+        assertEquals(SpecialKeysModels.BINDING_WASD, rDpad.binding);
+
+        ControlElement rRmb = active.elements.get(3);
+        assertTrue(rRmb.isKey());
+        assertEquals(SpecialKeyCatalog.ACTION_MOUSE_RIGHT, rRmb.vkCode);
+        assertEquals(SpecialKeysModels.BEHAVIOR_TOGGLE, rRmb.behavior);
+    }
 }

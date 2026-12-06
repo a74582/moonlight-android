@@ -22,10 +22,16 @@ public final class SpecialKeysModels {
 
     public static final String TYPE_KEY = "key";
     public static final String TYPE_WHEEL = "wheel";
+    public static final String TYPE_TOUCHPAD = "touchpad";
+    public static final String TYPE_JOYSTICK = "joystick";
+    public static final String TYPE_DPAD = "dpad";
 
     public static final String BEHAVIOR_HOLD = "hold";
     public static final String BEHAVIOR_TOGGLE = "toggle";
     public static final String BEHAVIOR_TAP = "tap";
+
+    public static final String BINDING_WASD = "wasd";
+    public static final String BINDING_ARROWS = "arrows";
 
     public static final int WHEEL_MIN_SLOTS = 2;
     public static final int WHEEL_MAX_SLOTS = 8;
@@ -38,8 +44,12 @@ public final class SpecialKeysModels {
     public static final float DEFAULT_KEY_HEIGHT_REL = 0.115f;
     /** Default diameter of a radial wheel as a fraction of min(overlayWidth, overlayHeight). */
     public static final float DEFAULT_WHEEL_SIZE_REL = 0.24f;
+    public static final float DEFAULT_JOYSTICK_SIZE_REL = 0.30f;
+    public static final float DEFAULT_DPAD_SIZE_REL = 0.28f;
+    public static final float DEFAULT_TOUCHPAD_WIDTH_REL = 0.44f;
+    public static final float DEFAULT_TOUCHPAD_HEIGHT_REL = 0.34f;
     public static final float MIN_SIZE_REL = 0.06f;
-    public static final float MAX_SIZE_REL = 0.45f;
+    public static final float MAX_SIZE_REL = 0.75f;
 
     private SpecialKeysModels() {}
 
@@ -171,6 +181,23 @@ public final class SpecialKeysModels {
         @Nullable
         public List<WheelSlot> slots;
 
+        /** Directional binding for TYPE_JOYSTICK and TYPE_DPAD: "wasd" or "arrows". */
+        @SerializedName("binding")
+        @Nullable
+        public String binding;
+
+        /** For TYPE_JOYSTICK: when true, touching anywhere in the pad re-centers the stick. */
+        @SerializedName("floating")
+        public boolean floating = false;
+
+        /** For TYPE_TOUCHPAD: pointer movement multiplier (0.25..3.0). */
+        @SerializedName("sensitivity")
+        public float sensitivity = 1.0f;
+
+        /** For TYPE_TOUCHPAD: quick tap sends left mouse click. */
+        @SerializedName("tapToClick")
+        public boolean tapToClick = true;
+
         public ControlElement() {}
 
         public static ControlElement createKey(int vkCode, String label, float centerX, float centerY) {
@@ -205,6 +232,50 @@ public final class SpecialKeysModels {
             return e;
         }
 
+        public static ControlElement createTouchpad(float centerX, float centerY) {
+            ControlElement e = new ControlElement();
+            e.id = UUID.randomUUID().toString();
+            e.type = TYPE_TOUCHPAD;
+            e.label = "Touchpad";
+            e.centerX = clamp(centerX, 0.12f, 0.88f);
+            e.centerY = clamp(centerY, 0.12f, 0.88f);
+            e.widthRel = DEFAULT_TOUCHPAD_WIDTH_REL;
+            e.heightRel = DEFAULT_TOUCHPAD_HEIGHT_REL;
+            e.freeResize = true;
+            e.sensitivity = 1.0f;
+            e.tapToClick = true;
+            return e;
+        }
+
+        public static ControlElement createJoystick(String binding, boolean floating, float centerX, float centerY) {
+            ControlElement e = new ControlElement();
+            e.id = UUID.randomUUID().toString();
+            e.type = TYPE_JOYSTICK;
+            e.binding = BINDING_ARROWS.equals(binding) ? BINDING_ARROWS : BINDING_WASD;
+            e.floating = floating;
+            e.label = BINDING_ARROWS.equals(e.binding) ? "Arrows" : "WASD";
+            e.centerX = clamp(centerX, 0.10f, 0.90f);
+            e.centerY = clamp(centerY, 0.10f, 0.90f);
+            e.widthRel = DEFAULT_JOYSTICK_SIZE_REL;
+            e.heightRel = DEFAULT_JOYSTICK_SIZE_REL;
+            e.freeResize = false;
+            return e;
+        }
+
+        public static ControlElement createDpad(String binding, float centerX, float centerY) {
+            ControlElement e = new ControlElement();
+            e.id = UUID.randomUUID().toString();
+            e.type = TYPE_DPAD;
+            e.binding = BINDING_WASD.equals(binding) ? BINDING_WASD : BINDING_ARROWS;
+            e.label = BINDING_WASD.equals(e.binding) ? "WASD" : "D-Pad";
+            e.centerX = clamp(centerX, 0.10f, 0.90f);
+            e.centerY = clamp(centerY, 0.10f, 0.90f);
+            e.widthRel = DEFAULT_DPAD_SIZE_REL;
+            e.heightRel = DEFAULT_DPAD_SIZE_REL;
+            e.freeResize = false;
+            return e;
+        }
+
         public ControlElement copyWithNewId() {
             ControlElement c = new ControlElement();
             c.id = UUID.randomUUID().toString();
@@ -218,6 +289,10 @@ public final class SpecialKeysModels {
             c.accentColor = accentColor;
             c.behavior = behavior;
             c.vkCode = vkCode;
+            c.binding = binding;
+            c.floating = floating;
+            c.sensitivity = sensitivity;
+            c.tapToClick = tapToClick;
             if (slots != null) {
                 c.slots = new ArrayList<>(slots.size());
                 for (WheelSlot slot : slots) {
@@ -235,9 +310,24 @@ public final class SpecialKeysModels {
             return TYPE_WHEEL.equals(type);
         }
 
+        public boolean isTouchpad() {
+            return TYPE_TOUCHPAD.equals(type);
+        }
+
+        public boolean isJoystick() {
+            return TYPE_JOYSTICK.equals(type);
+        }
+
+        public boolean isDpad() {
+            return TYPE_DPAD.equals(type);
+        }
+
         public float naturalAspectRatio() {
-            if (isWheel()) {
+            if (isWheel() || isJoystick() || isDpad()) {
                 return 1.0f;
+            }
+            if (isTouchpad()) {
+                return DEFAULT_TOUCHPAD_WIDTH_REL / DEFAULT_TOUCHPAD_HEIGHT_REL;
             }
             return SpecialKeyCatalog.defaultAspectRatioForVk(vkCode);
         }

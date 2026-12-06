@@ -13,6 +13,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -32,14 +33,17 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Arranged visual keyboard picker for adding individual keys or bundling 2..8 selected keys
- * into a Radial Wheel (or editing an existing wheel's slots).
+ * Arranged visual picker for adding keyboard keys, visual mouse buttons, bundling 2..8 selected
+ * keys/mouse buttons into a Radial Wheel, or adding Touchpad / Joystick / D-Pad controls.
  */
 public class VisualKeyboardPickerDialog {
 
     public interface Listener {
         void onAddKeys(List<KeySpec> selectedKeys);
         void onAddWheel(List<KeySpec> selectedKeys);
+        void onAddTouchpad();
+        void onAddJoystick();
+        void onAddDpad();
     }
 
     private final Context context;
@@ -47,11 +51,17 @@ public class VisualKeyboardPickerDialog {
     private final boolean wheelEditMode;
     private final Listener listener;
 
-    /** Selected keys in tap order (preserves wheel slot ordering). */
+    /** Selected keys & mouse actions in tap order (preserves wheel slot ordering). */
     private final List<KeySpec> selectedKeys = new ArrayList<>();
     private final Map<Integer, TextView> keyViewsByVk = new HashMap<>();
 
     private Dialog dialog;
+    private TextView keyboardTabBtn;
+    private TextView mouseTabBtn;
+    private View keyboardTabPane;
+    private View mouseTabPane;
+    private boolean showingMouseTab = false;
+
     private LinearLayout chipsContainer;
     private TextView selectedCountLabel;
     private TextView clearButton;
@@ -93,18 +103,13 @@ public class VisualKeyboardPickerDialog {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             DisplayMetrics dm = context.getResources().getDisplayMetrics();
             int width = Math.min(dm.widthPixels - dp(24), dp(960));
-            int maxHeight = dm.heightPixels - dp(24);
             window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
             WindowManager.LayoutParams lp = window.getAttributes();
             lp.gravity = Gravity.CENTER;
-            if (maxHeight > 0) {
-                // Keep within viewport on small landscape phones
-                content.setLayoutParams(new ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            }
             window.setAttributes(lp);
         }
 
+        refreshTabUi();
         refreshSelectionUi();
         dialog.show();
     }
@@ -125,24 +130,32 @@ public class VisualKeyboardPickerDialog {
         int pad = dp(compactHeight ? 10 : 14);
         root.setPadding(pad, pad, pad, pad);
 
-        // Header
+        // Header (title + Keyboard / Mouse & Controls switcher + legend + close)
         root.addView(buildHeader());
         root.addView(makeDivider(dp(compactHeight ? 6 : 10)));
 
-        // Keyboard body (scrollable vertically on tiny screens, horizontally in narrow portrait)
+        // Body container switching between Arranged Keyboard and Visual Mouse & Controls
         ScrollView vScroll = new ScrollView(context);
         vScroll.setFillViewport(false);
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         vScroll.setLayoutParams(scrollLp);
 
+        FrameLayout tabContent = new FrameLayout(context);
+
         HorizontalScrollView hScroll = new HorizontalScrollView(context);
         hScroll.setFillViewport(true);
         hScroll.setHorizontalScrollBarEnabled(false);
+        hScroll.addView(buildArrangedKeyboard(compactHeight));
+        keyboardTabPane = hScroll;
+        tabContent.addView(keyboardTabPane, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        View keyboard = buildArrangedKeyboard(compactHeight);
-        hScroll.addView(keyboard);
-        vScroll.addView(hScroll);
+        mouseTabPane = buildMouseAndControlsPane(compactHeight);
+        tabContent.addView(mouseTabPane, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        vScroll.addView(tabContent);
         root.addView(vScroll);
 
         // Footer
@@ -166,7 +179,7 @@ public class VisualKeyboardPickerDialog {
                 ? R.string.special_keys_edit_wheel_title
                 : R.string.special_keys_picker_title);
         title.setTextColor(0xFFF8FAFC);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         titleCol.addView(title);
 
@@ -176,9 +189,34 @@ public class VisualKeyboardPickerDialog {
                         SpecialKeysModels.WHEEL_MIN_SLOTS, SpecialKeysModels.WHEEL_MAX_SLOTS)
                 : context.getString(R.string.special_keys_picker_hint));
         subtitle.setTextColor(0xFF94A3B8);
-        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         titleCol.addView(subtitle);
         header.addView(titleCol, titleLp);
+
+        // 2-tab segmented switcher: Keyboard | Mouse & Controls
+        LinearLayout tabs = new LinearLayout(context);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setBackground(makeRoundedBg(0xFF1A2233, dp(16), 0x22FFFFFF, dp(1)));
+        tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
+
+        keyboardTabBtn = makeTabButton(R.string.special_keys_tab_keyboard);
+        keyboardTabBtn.setOnClickListener(v -> {
+            showingMouseTab = false;
+            refreshTabUi();
+        });
+        tabs.addView(keyboardTabBtn);
+
+        mouseTabBtn = makeTabButton(R.string.special_keys_tab_mouse_controls);
+        mouseTabBtn.setOnClickListener(v -> {
+            showingMouseTab = true;
+            refreshTabUi();
+        });
+        tabs.addView(mouseTabBtn);
+
+        LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tabsLp.setMarginStart(dp(8));
+        header.addView(tabs, tabsLp);
 
         // Legend dots
         header.addView(makeLegendDot(0xFF38BDF8, context.getString(R.string.special_keys_legend_selected)));
@@ -202,28 +240,54 @@ public class VisualKeyboardPickerDialog {
         return header;
     }
 
+    private TextView makeTabButton(int labelRes) {
+        TextView tv = new TextView(context);
+        tv.setText(labelRes);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
+        tv.setPadding(dp(12), dp(6), dp(12), dp(6));
+        return tv;
+    }
+
+    private void refreshTabUi() {
+        keyboardTabPane.setVisibility(showingMouseTab ? View.GONE : View.VISIBLE);
+        mouseTabPane.setVisibility(showingMouseTab ? View.VISIBLE : View.GONE);
+
+        keyboardTabBtn.setBackground(!showingMouseTab ? makeRoundedBg(0xFF0EA5E9, dp(13), 0, 0) : null);
+        keyboardTabBtn.setTextColor(!showingMouseTab ? Color.WHITE : 0xFF94A3B8);
+
+        mouseTabBtn.setBackground(showingMouseTab ? makeRoundedBg(0xFF0EA5E9, dp(13), 0, 0) : null);
+        mouseTabBtn.setTextColor(showingMouseTab ? Color.WHITE : 0xFF94A3B8);
+    }
+
     private View makeLegendDot(int color, String label) {
         LinearLayout box = new LinearLayout(context);
         box.setOrientation(LinearLayout.HORIZONTAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        boxLp.setMarginStart(dp(12));
+        boxLp.setMarginStart(dp(10));
         box.setLayoutParams(boxLp);
 
         View dot = new View(context);
         dot.setBackground(makeRoundedBg(color, dp(4), 0, 0));
         LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(8), dp(8));
-        dotLp.setMarginEnd(dp(5));
+        dotLp.setMarginEnd(dp(4));
         box.addView(dot, dotLp);
 
         TextView tv = new TextView(context);
         tv.setText(label);
         tv.setTextColor(0xFF94A3B8);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         box.addView(tv);
         return box;
     }
+
+    // -------------------------------------------------------------------------
+    // Tab 1: Arranged Physical Keyboard
+    // -------------------------------------------------------------------------
 
     private View buildArrangedKeyboard(boolean compactHeight) {
         int keyH = dp(compactHeight ? 32 : 40);
@@ -255,23 +319,19 @@ public class VisualKeyboardPickerDialog {
         rightBlock.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 3.1f);
 
-        // Align with function row spacer
         View topSpacer = new View(context);
         LinearLayout.LayoutParams topSpacerLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, fnH);
         topSpacerLp.bottomMargin = dp(5);
         rightBlock.addView(topSpacer, topSpacerLp);
 
-        // Nav rows 1 & 2 (aligned with Number & QWERTY rows)
         rightBlock.addView(buildWeightedRow(SpecialKeyCatalog.NAV_ROWS.get(0), keyH, gap, gap));
         rightBlock.addView(buildWeightedRow(SpecialKeyCatalog.NAV_ROWS.get(1), keyH, gap, gap));
 
-        // Middle gap aligned with ASDF row
         View midSpacer = new View(context);
         LinearLayout.LayoutParams midSpacerLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, keyH);
         midSpacerLp.bottomMargin = gap;
         rightBlock.addView(midSpacer, midSpacerLp);
 
-        // Up arrow row (aligned with ZXCV row)
         LinearLayout upRow = new LinearLayout(context);
         upRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams upRowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, keyH);
@@ -281,7 +341,6 @@ public class VisualKeyboardPickerDialog {
         upRow.addView(makeSpacer(1f, 0));
         rightBlock.addView(upRow, upRowLp);
 
-        // Left / Down / Right arrow row (aligned with Space row)
         LinearLayout lrRow = new LinearLayout(context);
         lrRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams lrRowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, keyH);
@@ -293,6 +352,262 @@ public class VisualKeyboardPickerDialog {
         container.addView(rightBlock, rightLp);
         return container;
     }
+
+    // -------------------------------------------------------------------------
+    // Tab 2: Visual Mouse Diagram & Control Pads (Touchpad / Joystick / D-Pad)
+    // -------------------------------------------------------------------------
+
+    private View buildMouseAndControlsPane(boolean compactHeight) {
+        DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        boolean stacked = !wheelEditMode && dm.widthPixels < dp(520);
+
+        LinearLayout outer = new LinearLayout(context);
+        outer.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        outer.setGravity(stacked ? Gravity.CENTER_HORIZONTAL : Gravity.TOP);
+
+        // Left/Top: Visual Mouse Diagram
+        LinearLayout mouseCol = new LinearLayout(context);
+        mouseCol.setOrientation(LinearLayout.VERTICAL);
+        mouseCol.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams mouseColLp = stacked
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, wheelEditMode ? 1f : 1.05f);
+
+        TextView mouseHeader = new TextView(context);
+        mouseHeader.setText(R.string.special_keys_mouse_section);
+        mouseHeader.setTextColor(0xFF94A3B8);
+        mouseHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        mouseHeader.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams mhLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mhLp.bottomMargin = dp(compactHeight ? 6 : 10);
+        mouseCol.addView(mouseHeader, mhLp);
+
+        mouseCol.addView(buildVisualMouse(compactHeight));
+        outer.addView(mouseCol, mouseColLp);
+
+        // Right/Bottom: Special Control Pads (hidden in wheel edit mode since pads can't be wheel slots)
+        if (!wheelEditMode) {
+            LinearLayout padsCol = new LinearLayout(context);
+            padsCol.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams padsColLp = stacked
+                    ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f);
+            if (stacked) {
+                padsColLp.topMargin = dp(12);
+            } else {
+                padsColLp.setMarginStart(dp(16));
+            }
+
+            TextView padsHeader = new TextView(context);
+            padsHeader.setText(R.string.special_keys_pads_section);
+            padsHeader.setTextColor(0xFF94A3B8);
+            padsHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            padsHeader.setTypeface(Typeface.DEFAULT_BOLD);
+            LinearLayout.LayoutParams phLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            phLp.bottomMargin = dp(compactHeight ? 6 : 10);
+            padsCol.addView(padsHeader, phLp);
+
+            padsCol.addView(makeControlPadCard(
+                    "⊞",
+                    R.string.special_keys_pad_touchpad_title,
+                    R.string.special_keys_pad_touchpad_desc,
+                    compactHeight,
+                    () -> {
+                        dismiss();
+                        listener.onAddTouchpad();
+                    }));
+
+            padsCol.addView(makeControlPadCard(
+                    "◎",
+                    R.string.special_keys_pad_joystick_title,
+                    R.string.special_keys_pad_joystick_desc,
+                    compactHeight,
+                    () -> {
+                        dismiss();
+                        listener.onAddJoystick();
+                    }));
+
+            padsCol.addView(makeControlPadCard(
+                    "✚",
+                    R.string.special_keys_pad_dpad_title,
+                    R.string.special_keys_pad_dpad_desc,
+                    compactHeight,
+                    () -> {
+                        dismiss();
+                        listener.onAddDpad();
+                    }));
+
+            outer.addView(padsCol, padsColLp);
+        }
+
+        return outer;
+    }
+
+    /** Arranged physical mouse diagram: thumb buttons on left + LMB / Scroll-MMB / RMB shell. */
+    private View buildVisualMouse(boolean compactHeight) {
+        int topBtnH = dp(compactHeight ? 84 : 104);
+        int scrollBtnH = dp(compactHeight ? 26 : 32);
+        int sideBtnH = dp(compactHeight ? 36 : 44);
+        int gap = dp(4);
+
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        // Left side thumb buttons (M5 Forward on top, M4 Back below)
+        LinearLayout thumbCol = new LinearLayout(context);
+        thumbCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT);
+        thumbLp.setMarginEnd(dp(6));
+        thumbLp.topMargin = dp(compactHeight ? 18 : 26);
+
+        TextView m5 = makeMouseButton(SpecialKeyCatalog.MOUSE_X2, "M5\nFwd", dp(52), sideBtnH);
+        LinearLayout.LayoutParams m5Lp = (LinearLayout.LayoutParams) m5.getLayoutParams();
+        m5Lp.bottomMargin = gap;
+        thumbCol.addView(m5);
+
+        TextView m4 = makeMouseButton(SpecialKeyCatalog.MOUSE_X1, "M4\nBack", dp(52), sideBtnH);
+        thumbCol.addView(m4);
+        row.addView(thumbCol, thumbLp);
+
+        // Main mouse shell silhouette
+        LinearLayout shell = new LinearLayout(context);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackground(makeRoundedBg(0xFF131A26, dp(42), 0x30FFFFFF, dp(1.5f)));
+        int shellPad = dp(10);
+        shell.setPadding(shellPad, shellPad, shellPad, dp(compactHeight ? 14 : 20));
+        LinearLayout.LayoutParams shellLp = new LinearLayout.LayoutParams(dp(206), ViewGroup.LayoutParams.WRAP_CONTENT);
+
+        // Top row: LMB | Scroll column (Scr ↑ / MMB / Scr ↓) | RMB
+        LinearLayout topButtons = new LinearLayout(context);
+        topButtons.setOrientation(LinearLayout.HORIZONTAL);
+        topButtons.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView lmb = makeMouseButton(SpecialKeyCatalog.MOUSE_LEFT, "LMB", 0, topBtnH);
+        LinearLayout.LayoutParams lmbLp = new LinearLayout.LayoutParams(0, topBtnH, 1.15f);
+        lmbLp.setMarginEnd(gap);
+        lmb.setLayoutParams(lmbLp);
+        topButtons.addView(lmb);
+
+        LinearLayout scrollCol = new LinearLayout(context);
+        scrollCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f);
+        scLp.setMarginEnd(gap);
+
+        TextView scrUp = makeMouseButton(SpecialKeyCatalog.SCROLL_UP, "Scr ↑", ViewGroup.LayoutParams.MATCH_PARENT, scrollBtnH);
+        ((LinearLayout.LayoutParams) scrUp.getLayoutParams()).bottomMargin = dp(3);
+        scrollCol.addView(scrUp);
+
+        TextView mmb = makeMouseButton(SpecialKeyCatalog.MOUSE_MIDDLE, "MMB", ViewGroup.LayoutParams.MATCH_PARENT, scrollBtnH);
+        ((LinearLayout.LayoutParams) mmb.getLayoutParams()).bottomMargin = dp(3);
+        scrollCol.addView(mmb);
+
+        TextView scrDn = makeMouseButton(SpecialKeyCatalog.SCROLL_DOWN, "Scr ↓", ViewGroup.LayoutParams.MATCH_PARENT, scrollBtnH);
+        scrollCol.addView(scrDn);
+        topButtons.addView(scrollCol, scLp);
+
+        TextView rmb = makeMouseButton(SpecialKeyCatalog.MOUSE_RIGHT, "RMB", 0, topBtnH);
+        LinearLayout.LayoutParams rmbLp = new LinearLayout.LayoutParams(0, topBtnH, 1.15f);
+        rmb.setLayoutParams(rmbLp);
+        topButtons.addView(rmb);
+
+        shell.addView(topButtons);
+
+        // Palm-rest accent line to complete the mouse silhouette
+        View palmDivider = new View(context);
+        palmDivider.setBackgroundColor(0x18FFFFFF);
+        LinearLayout.LayoutParams pdLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        pdLp.topMargin = dp(compactHeight ? 10 : 14);
+        pdLp.bottomMargin = dp(compactHeight ? 12 : 18);
+        shell.addView(palmDivider, pdLp);
+
+        TextView palmLabel = new TextView(context);
+        palmLabel.setText(R.string.special_keys_mouse_label);
+        palmLabel.setTextColor(0x44CBD5E1);
+        palmLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        palmLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        palmLabel.setGravity(Gravity.CENTER);
+        shell.addView(palmLabel);
+
+        row.addView(shell, shellLp);
+        return row;
+    }
+
+    private TextView makeMouseButton(KeySpec spec, String displayText, int widthPx, int heightPx) {
+        TextView tv = new TextView(context);
+        tv.setText(displayText);
+        tv.setGravity(Gravity.CENTER);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, displayText.contains("\n") ? 10f : 11.5f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setPadding(dp(2), dp(2), dp(2), dp(2));
+        tv.setLayoutParams(new LinearLayout.LayoutParams(widthPx, heightPx));
+        tv.setOnClickListener(v -> toggleKeySelection(spec));
+        keyViewsByVk.put(spec.vkCode, tv);
+        styleKeyView(spec.vkCode, tv);
+        return tv;
+    }
+
+    private View makeControlPadCard(String iconGlyph, int titleRes, int descRes, boolean compactHeight, Runnable onAdd) {
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setBackground(makeRoundedBg(0xFF172030, dp(12), 0x26FFFFFF, dp(1)));
+        int vPad = dp(compactHeight ? 8 : 11);
+        card.setPadding(dp(12), vPad, dp(12), vPad);
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardLp.bottomMargin = dp(compactHeight ? 6 : 8);
+        card.setLayoutParams(cardLp);
+        card.setOnClickListener(v -> onAdd.run());
+
+        TextView icon = new TextView(context);
+        icon.setText(iconGlyph);
+        icon.setTextColor(0xFF38BDF8);
+        icon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(makeRoundedBg(0x280EA5E9, dp(10), 0x5538BDF8, dp(1)));
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        iconLp.setMarginEnd(dp(10));
+        card.addView(icon, iconLp);
+
+        LinearLayout textCol = new LinearLayout(context);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+
+        TextView title = new TextView(context);
+        title.setText(titleRes);
+        title.setTextColor(0xFFF8FAFC);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        textCol.addView(title);
+
+        TextView desc = new TextView(context);
+        desc.setText(descRes);
+        desc.setTextColor(0xFF94A3B8);
+        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        textCol.addView(desc);
+        card.addView(textCol, textLp);
+
+        TextView addPill = new TextView(context);
+        addPill.setText(R.string.special_keys_toolbar_add);
+        addPill.setTextColor(Color.WHITE);
+        addPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        addPill.setTypeface(Typeface.DEFAULT_BOLD);
+        addPill.setPadding(dp(10), dp(5), dp(10), dp(5));
+        addPill.setBackground(makeRoundedBg(0xFF0EA5E9, dp(14), 0, 0));
+        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        addLp.setMarginStart(dp(8));
+        card.addView(addPill, addLp);
+
+        return card;
+    }
+
+    // -------------------------------------------------------------------------
+    // Shared Keyboard Row / Selection Helpers
+    // -------------------------------------------------------------------------
 
     private View buildWeightedRow(List<RowItem> items, int heightPx, int gapPx, int bottomMarginPx) {
         LinearLayout row = new LinearLayout(context);
@@ -504,13 +819,13 @@ public class VisualKeyboardPickerDialog {
         boolean isSelected = findSelectedIndex(vkCode) >= 0;
         boolean onLayout = !wheelEditMode && existingVkCodes.contains(vkCode);
         if (isSelected) {
-            tv.setBackground(makeRoundedBg(0x550EA5E9, dp(7), 0xFF38BDF8, dp(2)));
+            tv.setBackground(makeRoundedBg(0x550EA5E9, dp(9), 0xFF38BDF8, dp(2)));
             tv.setTextColor(Color.WHITE);
         } else if (onLayout) {
-            tv.setBackground(makeRoundedBg(0x2E10B981, dp(7), 0xFF34D399, dp(1)));
+            tv.setBackground(makeRoundedBg(0x2E10B981, dp(9), 0xFF34D399, dp(1)));
             tv.setTextColor(0xFFECFDF5);
         } else {
-            tv.setBackground(makeRoundedBg(0xFF1B2332, dp(7), 0x22FFFFFF, dp(1)));
+            tv.setBackground(makeRoundedBg(0xFF1B2332, dp(9), 0x22FFFFFF, dp(1)));
             tv.setTextColor(0xFFE2E8F0);
         }
     }

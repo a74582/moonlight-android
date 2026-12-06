@@ -1,6 +1,7 @@
 package com.limelight.binding.input.special_keys;
 
 import com.limelight.nvstream.input.KeyboardPacket;
+import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.utils.KeyMapper;
 
 import org.junit.Before;
@@ -30,6 +31,7 @@ public class SpecialKeysInputDispatcherTest {
     }
 
     private final List<RecordedEvent> events = new ArrayList<>();
+    private final List<String> mouseEvents = new ArrayList<>();
     private final List<Runnable> scheduled = new ArrayList<>();
     private boolean connected = true;
     private SpecialKeysInputDispatcher dispatcher;
@@ -45,6 +47,26 @@ public class SpecialKeysInputDispatcherTest {
             @Override
             public void sendKeyboardInput(short keyCode, byte direction, byte modifiers, byte flags) {
                 events.add(new RecordedEvent(keyCode, direction, modifiers, flags));
+            }
+
+            @Override
+            public void sendMouseButtonDown(byte mouseButton) {
+                mouseEvents.add("DOWN:" + mouseButton);
+            }
+
+            @Override
+            public void sendMouseButtonUp(byte mouseButton) {
+                mouseEvents.add("UP:" + mouseButton);
+            }
+
+            @Override
+            public void sendMouseMove(short deltaX, short deltaY) {
+                mouseEvents.add("MOVE:" + deltaX + "," + deltaY);
+            }
+
+            @Override
+            public void sendMouseScroll(byte scrollClicks) {
+                mouseEvents.add("SCROLL:" + scrollClicks);
             }
         };
         SpecialKeysInputDispatcher.Scheduler scheduler = new SpecialKeysInputDispatcher.Scheduler() {
@@ -87,12 +109,9 @@ public class SpecialKeysInputDispatcherTest {
         dispatcher.releaseKey(KeyMapper.VK_LSHIFT);
 
         assertEquals(4, events.size());
-        // Shift down does not include itself
         assertEquals(0, events.get(0).modifiers);
-        // Tab down and up both carry MODIFIER_SHIFT
         assertEquals(KeyboardPacket.MODIFIER_SHIFT, events.get(1).modifiers);
         assertEquals(KeyboardPacket.MODIFIER_SHIFT, events.get(2).modifiers);
-        // Shift up has no remaining modifiers
         assertEquals(0, events.get(3).modifiers);
     }
 
@@ -105,13 +124,11 @@ public class SpecialKeysInputDispatcherTest {
         assertEquals(1, scheduled.size());
         assertTrue(dispatcher.hasHeldKeys());
 
-        // releaseAll should cancel pending tap runnable and release C before Ctrl
         dispatcher.releaseAll();
 
         assertTrue(scheduled.isEmpty());
         assertFalse(dispatcher.hasHeldKeys());
         assertEquals(4, events.size());
-        // Non-modifier C released before modifier Ctrl
         assertEquals((short) (0x8000 | KeyMapper.VK_C), events.get(2).keyCode);
         assertEquals(KeyboardPacket.KEY_UP, events.get(2).direction);
         assertEquals(KeyboardPacket.MODIFIER_CTRL, events.get(2).modifiers);
@@ -132,6 +149,53 @@ public class SpecialKeysInputDispatcherTest {
 
         assertEquals(2, events.size());
         assertEquals(KeyboardPacket.KEY_UP, events.get(1).direction);
+        assertFalse(dispatcher.hasHeldKeys());
+    }
+
+    @Test
+    public void mouseButtons_refCountedAndReleasedByReleaseAll() {
+        dispatcher.pressKey(SpecialKeyCatalog.ACTION_MOUSE_LEFT);
+        dispatcher.pressKey(SpecialKeyCatalog.ACTION_MOUSE_LEFT);
+        dispatcher.pressKey(SpecialKeyCatalog.ACTION_MOUSE_RIGHT);
+
+        assertEquals(2, mouseEvents.size());
+        assertEquals("DOWN:" + MouseButtonPacket.BUTTON_LEFT, mouseEvents.get(0));
+        assertEquals("DOWN:" + MouseButtonPacket.BUTTON_RIGHT, mouseEvents.get(1));
+        assertTrue(dispatcher.hasHeldKeys());
+
+        dispatcher.releaseKey(SpecialKeyCatalog.ACTION_MOUSE_LEFT);
+        assertEquals(2, mouseEvents.size()); // still held once
+
+        dispatcher.releaseAll();
+        assertFalse(dispatcher.hasHeldKeys());
+        assertEquals(4, mouseEvents.size());
+        assertEquals("UP:" + MouseButtonPacket.BUTTON_RIGHT, mouseEvents.get(2));
+        assertEquals("UP:" + MouseButtonPacket.BUTTON_LEFT, mouseEvents.get(3));
+    }
+
+    @Test
+    public void scrollAndMove_dispatchCleanlyAndCancelRepeats() {
+        dispatcher.moveMouse((short) 12, (short) -8);
+        dispatcher.tapKey(SpecialKeyCatalog.ACTION_SCROLL_UP);
+        assertEquals("MOVE:12,-8", mouseEvents.get(0));
+        assertEquals("SCROLL:1", mouseEvents.get(1));
+        assertTrue(scheduled.isEmpty());
+
+        // Holding scroll sends immediately and schedules repeat
+        dispatcher.pressKey(SpecialKeyCatalog.ACTION_SCROLL_DOWN);
+        assertEquals("SCROLL:-1", mouseEvents.get(2));
+        assertEquals(1, scheduled.size());
+        assertTrue(dispatcher.hasHeldKeys());
+
+        // Running scheduled repeat fires another click
+        Runnable tick = scheduled.remove(0);
+        tick.run();
+        assertEquals("SCROLL:-1", mouseEvents.get(3));
+        assertEquals(1, scheduled.size());
+
+        // Release stops repeats
+        dispatcher.releaseKey(SpecialKeyCatalog.ACTION_SCROLL_DOWN);
+        assertTrue(scheduled.isEmpty());
         assertFalse(dispatcher.hasHeldKeys());
     }
 }

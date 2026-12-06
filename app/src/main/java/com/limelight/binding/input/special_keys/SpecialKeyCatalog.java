@@ -3,6 +3,7 @@ package com.limelight.binding.input.special_keys;
 import androidx.annotation.Nullable;
 
 import com.limelight.nvstream.input.KeyboardPacket;
+import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.utils.KeyMapper;
 
 import java.lang.reflect.Field;
@@ -58,6 +59,15 @@ public final class SpecialKeyCatalog {
         }
     }
 
+    /** Virtual action codes for mouse buttons and scroll wheel (disjoint from Win32 VK 0x01..0xFE). */
+    public static final int ACTION_MOUSE_LEFT = 0x1001;
+    public static final int ACTION_MOUSE_RIGHT = 0x1002;
+    public static final int ACTION_MOUSE_MIDDLE = 0x1003;
+    public static final int ACTION_MOUSE_X1 = 0x1004;
+    public static final int ACTION_MOUSE_X2 = 0x1005;
+    public static final int ACTION_SCROLL_UP = 0x1010;
+    public static final int ACTION_SCROLL_DOWN = 0x1011;
+
     public static final List<List<RowItem>> FUNCTION_ROW;
     public static final List<List<RowItem>> MAIN_ROWS;
     public static final List<List<RowItem>> NAV_ROWS;
@@ -65,6 +75,14 @@ public final class SpecialKeyCatalog {
     public static final KeySpec ARROW_LEFT;
     public static final KeySpec ARROW_DOWN;
     public static final KeySpec ARROW_RIGHT;
+
+    public static final KeySpec MOUSE_LEFT;
+    public static final KeySpec MOUSE_RIGHT;
+    public static final KeySpec MOUSE_MIDDLE;
+    public static final KeySpec MOUSE_X1;
+    public static final KeySpec MOUSE_X2;
+    public static final KeySpec SCROLL_UP;
+    public static final KeySpec SCROLL_DOWN;
 
     private static final Map<Integer, KeySpec> BY_VK = new HashMap<>();
 
@@ -199,6 +217,22 @@ public final class SpecialKeyCatalog {
         BY_VK.put(ARROW_LEFT.vkCode, ARROW_LEFT);
         BY_VK.put(ARROW_DOWN.vkCode, ARROW_DOWN);
         BY_VK.put(ARROW_RIGHT.vkCode, ARROW_RIGHT);
+
+        MOUSE_LEFT = new KeySpec(ACTION_MOUSE_LEFT, "LMB", 1.2f, 1.2f);
+        MOUSE_RIGHT = new KeySpec(ACTION_MOUSE_RIGHT, "RMB", 1.2f, 1.2f);
+        MOUSE_MIDDLE = new KeySpec(ACTION_MOUSE_MIDDLE, "MMB", 1.1f, 1.1f);
+        MOUSE_X1 = new KeySpec(ACTION_MOUSE_X1, "M4", 1.0f, 1.15f);
+        MOUSE_X2 = new KeySpec(ACTION_MOUSE_X2, "M5", 1.0f, 1.15f);
+        SCROLL_UP = new KeySpec(ACTION_SCROLL_UP, "Scr ↑", 1.0f, 1.1f);
+        SCROLL_DOWN = new KeySpec(ACTION_SCROLL_DOWN, "Scr ↓", 1.0f, 1.1f);
+
+        BY_VK.put(MOUSE_LEFT.vkCode, MOUSE_LEFT);
+        BY_VK.put(MOUSE_RIGHT.vkCode, MOUSE_RIGHT);
+        BY_VK.put(MOUSE_MIDDLE.vkCode, MOUSE_MIDDLE);
+        BY_VK.put(MOUSE_X1.vkCode, MOUSE_X1);
+        BY_VK.put(MOUSE_X2.vkCode, MOUSE_X2);
+        BY_VK.put(SCROLL_UP.vkCode, SCROLL_UP);
+        BY_VK.put(SCROLL_DOWN.vkCode, SCROLL_DOWN);
     }
 
     private SpecialKeyCatalog() {}
@@ -229,6 +263,43 @@ public final class SpecialKeyCatalog {
     public static float defaultAspectRatioForVk(int vkCode) {
         KeySpec spec = BY_VK.get(vkCode);
         return spec != null ? spec.defaultAspectRatio : 1.0f;
+    }
+
+    public static boolean isMouseAction(int actionCode) {
+        return (actionCode & 0xFF00) == 0x1000;
+    }
+
+    public static boolean isScrollAction(int actionCode) {
+        return actionCode == ACTION_SCROLL_UP || actionCode == ACTION_SCROLL_DOWN;
+    }
+
+    /** Maps a virtual mouse button action code to {@link MouseButtonPacket}, or 0 if not a mouse button. */
+    public static byte toMouseButtonPacket(int actionCode) {
+        switch (actionCode) {
+            case ACTION_MOUSE_LEFT:
+                return MouseButtonPacket.BUTTON_LEFT;
+            case ACTION_MOUSE_RIGHT:
+                return MouseButtonPacket.BUTTON_RIGHT;
+            case ACTION_MOUSE_MIDDLE:
+                return MouseButtonPacket.BUTTON_MIDDLE;
+            case ACTION_MOUSE_X1:
+                return MouseButtonPacket.BUTTON_X1;
+            case ACTION_MOUSE_X2:
+                return MouseButtonPacket.BUTTON_X2;
+            default:
+                return 0;
+        }
+    }
+
+    /** Returns +1 for Scroll Up, -1 for Scroll Down, or 0 for non-scroll actions. */
+    public static byte toScrollDelta(int actionCode) {
+        if (actionCode == ACTION_SCROLL_UP) {
+            return 1;
+        }
+        if (actionCode == ACTION_SCROLL_DOWN) {
+            return -1;
+        }
+        return 0;
     }
 
     /** Returns the Moonlight KeyboardPacket modifier flag for a Windows VK code, or 0. */

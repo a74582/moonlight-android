@@ -104,7 +104,7 @@ public abstract class SpecialKeyElementView extends View {
 
     private void drawEditDecorations(Canvas canvas) {
         float strokeW = SpecialKeyStyle.dp(getContext(), selectedInEdit || editGesture != EditGesture.NONE ? 2.2f : 1.2f);
-        float radius = element.isWheel()
+        float radius = (element.isWheel() || element.isJoystick())
                 ? Math.min(getWidth(), getHeight()) / 2f
                 : Math.min(SpecialKeyStyle.dp(getContext(), 10f), Math.min(getWidth(), getHeight()) * 0.24f);
 

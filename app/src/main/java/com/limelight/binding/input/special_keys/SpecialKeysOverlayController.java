@@ -25,6 +25,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -306,6 +307,15 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
         }
         if (element.isWheel()) {
             return new SpecialKeyWheelView(context, this, dispatcher, element);
+        }
+        if (element.isTouchpad()) {
+            return new SpecialKeyTouchpadView(context, this, dispatcher, element);
+        }
+        if (element.isJoystick()) {
+            return new SpecialKeyJoystickView(context, this, dispatcher, element);
+        }
+        if (element.isDpad()) {
+            return new SpecialKeyDpadView(context, this, dispatcher, element);
         }
         return null;
     }
@@ -658,7 +668,43 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
                     addWheelElement(selectedKeys);
                 }
             }
+
+            @Override
+            public void onAddTouchpad() {
+                addSingleControlElement(ControlElement.createTouchpad(0.70f, 0.55f));
+            }
+
+            @Override
+            public void onAddJoystick() {
+                addSingleControlElement(ControlElement.createJoystick(SpecialKeysModels.BINDING_WASD, false, 0.20f, 0.70f));
+            }
+
+            @Override
+            public void onAddDpad() {
+                addSingleControlElement(ControlElement.createDpad(SpecialKeysModels.BINDING_ARROWS, 0.22f, 0.68f));
+            }
         }).show();
+    }
+
+    private void addSingleControlElement(ControlElement element) {
+        if (activeLayout == null) {
+            return;
+        }
+        int overlayW = getOverlayWidth();
+        int overlayH = getOverlayHeight();
+        PixelBounds defaultSize = element.toPixelBounds(overlayW, overlayH);
+        int[] pos = findFreePosition(collectElementBounds(), defaultSize.width, defaultSize.height, overlayW, overlayH);
+        element.updateFromPixelBounds(pos[0], pos[1], defaultSize.width, defaultSize.height, overlayW, overlayH);
+
+        activeLayout.elements.add(element);
+        SpecialKeyElementView view = createViewForElement(element);
+        if (view != null) {
+            elementViews.add(view);
+            overlayContainer.addView(view, makeLayoutParamsFor(element));
+        }
+        toolbarScroll.bringToFront();
+        persistCurrentLayout();
+        vibrateDown();
     }
 
     private void addKeyElements(List<KeySpec> specs) {
@@ -696,22 +742,7 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
         for (int i = 0; i < specs.size() && i < SpecialKeysModels.WHEEL_MAX_SLOTS; i++) {
             slots.add(new WheelSlot(specs.get(i).label, specs.get(i).vkCode));
         }
-        ControlElement element = ControlElement.createWheel(slots, 0.5f, 0.5f);
-        int overlayW = getOverlayWidth();
-        int overlayH = getOverlayHeight();
-        PixelBounds defaultSize = element.toPixelBounds(overlayW, overlayH);
-        int[] pos = findFreePosition(collectElementBounds(), defaultSize.width, defaultSize.height, overlayW, overlayH);
-        element.updateFromPixelBounds(pos[0], pos[1], defaultSize.width, defaultSize.height, overlayW, overlayH);
-
-        activeLayout.elements.add(element);
-        SpecialKeyElementView view = createViewForElement(element);
-        if (view != null) {
-            elementViews.add(view);
-            overlayContainer.addView(view, makeLayoutParamsFor(element));
-        }
-        toolbarScroll.bringToFront();
-        persistCurrentLayout();
-        vibrateDown();
+        addSingleControlElement(ControlElement.createWheel(slots, 0.5f, 0.5f));
     }
 
     private void updateWheelSlots(SpecialKeyWheelView wheelView, List<KeySpec> specs) {
@@ -820,10 +851,7 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView title = new TextView(context);
-        title.setText(elem.isWheel()
-                ? context.getString(R.string.special_keys_inspector_wheel_title,
-                        elem.slots != null ? elem.slots.size() : 0)
-                : context.getString(R.string.special_keys_inspector_key_title, elem.label));
+        title.setText(getInspectorTitle(elem));
         title.setTextColor(0xFFF8FAFC);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -838,47 +866,26 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
         }
         card.addView(titleRow);
 
-        // Behavior segmented selector (Keys only)
+        // Behavior segmented selector (Keys & Mouse Buttons; Scroll supports Hold/Repeat & Tap)
         if (elem.isKey()) {
             card.addView(makeSectionHeader(R.string.special_keys_inspector_behavior));
-            LinearLayout seg = new LinearLayout(context);
-            seg.setOrientation(LinearLayout.HORIZONTAL);
-            seg.setBackground(makeRoundedBg(0xFF1E293B, dp(10), 0, 0));
-            seg.setPadding(dp(3), dp(3), dp(3), dp(3));
-
-            String[] modes = {SpecialKeysModels.BEHAVIOR_HOLD, SpecialKeysModels.BEHAVIOR_TOGGLE, SpecialKeysModels.BEHAVIOR_TAP};
-            int[] modeLabels = {R.string.special_keys_behavior_hold, R.string.special_keys_behavior_toggle, R.string.special_keys_behavior_tap};
-            TextView[] modeViews = new TextView[modes.length];
-
-            Runnable refreshModes = () -> {
-                String current = elem.behavior != null ? elem.behavior : SpecialKeysModels.BEHAVIOR_HOLD;
-                for (int i = 0; i < modes.length; i++) {
-                    boolean active = modes[i].equals(current);
-                    modeViews[i].setBackground(active ? makeRoundedBg(0xFF0EA5E9, dp(8), 0, 0) : null);
-                    modeViews[i].setTextColor(active ? Color.WHITE : 0xFF94A3B8);
-                }
-            };
-
-            for (int i = 0; i < modes.length; i++) {
-                final String mode = modes[i];
-                TextView btn = new TextView(context);
-                btn.setText(modeLabels[i]);
-                btn.setGravity(Gravity.CENTER);
-                btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-                btn.setTypeface(Typeface.DEFAULT_BOLD);
-                btn.setPadding(dp(6), dp(7), dp(6), dp(7));
-                btn.setOnClickListener(v -> {
-                    elem.behavior = mode;
-                    targetView.releaseActiveInput();
-                    targetView.invalidate();
-                    persistCurrentLayout();
-                    refreshModes.run();
-                });
-                modeViews[i] = btn;
-                seg.addView(btn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            }
-            refreshModes.run();
-            card.addView(seg);
+            boolean isScroll = SpecialKeyCatalog.isScrollAction(elem.vkCode);
+            String[] modes = isScroll
+                    ? new String[]{SpecialKeysModels.BEHAVIOR_HOLD, SpecialKeysModels.BEHAVIOR_TAP}
+                    : new String[]{SpecialKeysModels.BEHAVIOR_HOLD, SpecialKeysModels.BEHAVIOR_TOGGLE, SpecialKeysModels.BEHAVIOR_TAP};
+            int[] modeLabels = isScroll
+                    ? new int[]{R.string.special_keys_behavior_hold, R.string.special_keys_behavior_tap}
+                    : new int[]{R.string.special_keys_behavior_hold, R.string.special_keys_behavior_toggle, R.string.special_keys_behavior_tap};
+            card.addView(buildSegmentedRow(
+                    modes,
+                    modeLabels,
+                    elem.behavior != null ? elem.behavior : SpecialKeysModels.BEHAVIOR_HOLD,
+                    selected -> {
+                        elem.behavior = selected;
+                        targetView.releaseActiveInput();
+                        targetView.invalidate();
+                        persistCurrentLayout();
+                    }));
         }
 
         // Wheel slots editor button
@@ -895,12 +902,104 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
             card.addView(editSlotsBtn, lp);
         }
 
+        // Touchpad controls: Sensitivity slider + Tap-to-Click toggle
+        if (elem.isTouchpad()) {
+            card.addView(makeSectionHeader(R.string.special_keys_inspector_sensitivity));
+            LinearLayout sensRow = new LinearLayout(context);
+            sensRow.setOrientation(LinearLayout.HORIZONTAL);
+            sensRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            float currentSens = SpecialKeysModels.clamp(
+                    elem.sensitivity > 0f ? elem.sensitivity : 1.0f, 0.3f, 3.0f);
+            TextView sensValue = new TextView(context);
+            sensValue.setText(context.getString(R.string.special_keys_sensitivity_value, currentSens));
+            sensValue.setTextColor(0xFF38BDF8);
+            sensValue.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            sensValue.setTypeface(Typeface.DEFAULT_BOLD);
+            sensValue.setMinWidth(dp(38));
+            sensValue.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+
+            SeekBar sensSeek = new SeekBar(context);
+            sensSeek.setMax(27); // 0.3 .. 3.0 in 0.1 steps
+            sensSeek.setProgress(Math.round((currentSens - 0.3f) * 10f));
+            sensSeek.setProgressTintList(ColorStateList.valueOf(0xFF38BDF8));
+            sensSeek.setThumbTintList(ColorStateList.valueOf(0xFF38BDF8));
+            sensSeek.setProgressBackgroundTintList(ColorStateList.valueOf(0x44FFFFFF));
+            sensSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                    if (fromUser) {
+                        float val = 0.3f + progress * 0.1f;
+                        elem.sensitivity = val;
+                        sensValue.setText(context.getString(R.string.special_keys_sensitivity_value, val));
+                    }
+                }
+
+                @Override
+                public void onStartTrackingTouch(SeekBar seekBar) {}
+
+                @Override
+                public void onStopTrackingTouch(SeekBar seekBar) {
+                    persistCurrentLayout();
+                }
+            });
+            sensRow.addView(sensSeek, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            sensRow.addView(sensValue);
+            card.addView(sensRow);
+
+            TextView tapBtn = makeInspectorSecondaryButton(context.getString(
+                    elem.tapToClick ? R.string.special_keys_tap_to_click_on : R.string.special_keys_tap_to_click_off));
+            LinearLayout.LayoutParams tapLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tapLp.topMargin = dp(10);
+            tapBtn.setOnClickListener(v -> {
+                elem.tapToClick = !elem.tapToClick;
+                tapBtn.setText(context.getString(
+                        elem.tapToClick ? R.string.special_keys_tap_to_click_on : R.string.special_keys_tap_to_click_off));
+                persistCurrentLayout();
+            });
+            card.addView(tapBtn, tapLp);
+        }
+
+        // Joystick & D-Pad directional binding (WASD / Arrows)
+        if (elem.isJoystick() || elem.isDpad()) {
+            card.addView(makeSectionHeader(R.string.special_keys_inspector_binding));
+            String currentBinding = elem.binding != null
+                    ? elem.binding
+                    : (elem.isDpad() ? SpecialKeysModels.BINDING_ARROWS : SpecialKeysModels.BINDING_WASD);
+            card.addView(buildSegmentedRow(
+                    new String[]{SpecialKeysModels.BINDING_WASD, SpecialKeysModels.BINDING_ARROWS},
+                    new int[]{R.string.special_keys_binding_wasd, R.string.special_keys_binding_arrows},
+                    currentBinding,
+                    selected -> {
+                        elem.binding = selected;
+                        targetView.releaseActiveInput();
+                        targetView.invalidate();
+                        persistCurrentLayout();
+                    }));
+        }
+
+        // Joystick Fixed vs Floating origin
+        if (elem.isJoystick()) {
+            card.addView(makeSectionHeader(R.string.special_keys_inspector_stick_mode));
+            card.addView(buildSegmentedRow(
+                    new String[]{"fixed", "floating"},
+                    new int[]{R.string.special_keys_stick_fixed, R.string.special_keys_stick_floating},
+                    elem.floating ? "floating" : "fixed",
+                    selected -> {
+                        elem.floating = "floating".equals(selected);
+                        targetView.releaseActiveInput();
+                        targetView.invalidate();
+                        persistCurrentLayout();
+                    }));
+        }
+
         // Appearance row: Label + Aspect ratio lock
         card.addView(makeSectionHeader(R.string.special_keys_inspector_appearance));
         LinearLayout appRow = new LinearLayout(context);
         appRow.setOrientation(LinearLayout.HORIZONTAL);
 
-        if (elem.isKey()) {
+        if (elem.isKey() || elem.isTouchpad()) {
             TextView labelBtn = makeInspectorSecondaryButton(
                     context.getString(R.string.special_keys_inspector_label, elem.label));
             LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -911,7 +1010,7 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
                     newLabel -> {
                         elem.label = newLabel;
                         labelBtn.setText(context.getString(R.string.special_keys_inspector_label, elem.label));
-                        title.setText(context.getString(R.string.special_keys_inspector_key_title, elem.label));
+                        title.setText(getInspectorTitle(elem));
                         targetView.invalidate();
                         persistCurrentLayout();
                     }));
@@ -1006,14 +1105,69 @@ public class SpecialKeysOverlayController implements SpecialKeyElementView.Host 
         footerRow.addView(deleteBtn);
         card.addView(footerRow);
 
-        dialog.setContentView(card);
+        ScrollView scrollWrapper = new ScrollView(context);
+        scrollWrapper.addView(card);
+        dialog.setContentView(scrollWrapper);
         Window w = dialog.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.setLayout(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setLayout(dp(310), ViewGroup.LayoutParams.WRAP_CONTENT);
         }
         inspectorDialog = dialog;
         dialog.show();
+    }
+
+    private String getInspectorTitle(ControlElement elem) {
+        if (elem.isWheel()) {
+            return context.getString(R.string.special_keys_inspector_wheel_title,
+                    elem.slots != null ? elem.slots.size() : 0);
+        }
+        if (elem.isTouchpad()) {
+            return context.getString(R.string.special_keys_inspector_touchpad_title);
+        }
+        if (elem.isJoystick()) {
+            return context.getString(R.string.special_keys_inspector_joystick_title);
+        }
+        if (elem.isDpad()) {
+            return context.getString(R.string.special_keys_inspector_dpad_title);
+        }
+        return context.getString(R.string.special_keys_inspector_key_title, elem.label);
+    }
+
+    private LinearLayout buildSegmentedRow(String[] values, int[] labelResIds, String initialValue, NameCallback onSelected) {
+        LinearLayout seg = new LinearLayout(context);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setBackground(makeRoundedBg(0xFF1E293B, dp(10), 0, 0));
+        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
+
+        final String[] current = {initialValue};
+        TextView[] views = new TextView[values.length];
+        Runnable refresh = () -> {
+            for (int i = 0; i < values.length; i++) {
+                boolean active = values[i].equals(current[0]);
+                views[i].setBackground(active ? makeRoundedBg(0xFF0EA5E9, dp(8), 0, 0) : null);
+                views[i].setTextColor(active ? Color.WHITE : 0xFF94A3B8);
+            }
+        };
+
+        for (int i = 0; i < values.length; i++) {
+            final String value = values[i];
+            TextView btn = new TextView(context);
+            btn.setText(labelResIds[i]);
+            btn.setGravity(Gravity.CENTER);
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            btn.setTypeface(Typeface.DEFAULT_BOLD);
+            btn.setPadding(dp(6), dp(7), dp(6), dp(7));
+            btn.setOnClickListener(v -> {
+                current[0] = value;
+                refresh.run();
+                onSelected.onName(value);
+            });
+            views[i] = btn;
+            seg.addView(btn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        refresh.run();
+        return seg;
     }
 
     private TextView makeSectionHeader(int resId) {
