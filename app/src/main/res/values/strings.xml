@@ -375,7 +375,7 @@
     <string name="game_menu_enable_zoom_mode">Enable Pan/Zoom</string>
     <string name="game_menu_disable_zoom_mode">Disable Pan/Zoom</string>
     <string name="game_menu_rotate_screen">Rotate Screen</string>
-    <string name="game_menu_toggle_keyboard_model">Toggle Special keys</string>s
+    <string name="game_menu_toggle_keyboard_model">Toggle Special keys</string>
     <string name="game_menu_toggle_virtual_model">Toggle On-screen controller</string>
     <string name="game_menu_toggle_virtual_keyboard_model">Toggle On-screen full keyboard</string>
     <string name="game_menu_switch_touch_sensitivity_model">Switch touch sensitivity</string>
@@ -763,4 +763,48 @@
 
     <string name="title_checkbox_full_screen">Enable Full Screen</string>
     <string name="summary_checkbox_full_screen">Hide system bars with immersive mode</string>
+
+    <!-- Special Keys Redesign -->
+    <string name="special_keys_picker_title">Add Keys</string>
+    <string name="special_keys_edit_wheel_title">Edit Wheel Slots</string>
+    <string name="special_keys_picker_hint">Tap keys to add individually, or pick 2–8 to bundle into a Radial Wheel</string>
+    <string name="special_keys_picker_wheel_hint">Choose %1$d to %2$d keys in clockwise order</string>
+    <string name="special_keys_legend_selected">Selected</string>
+    <string name="special_keys_legend_on_layout">On layout</string>
+    <string name="special_keys_clear_selection">Clear</string>
+    <string name="special_keys_selected_count">Selected (%1$d):</string>
+    <string name="special_keys_save_wheel">Save Wheel (%1$d)</string>
+    <string name="special_keys_add_as_wheel">Add as Wheel</string>
+    <string name="special_keys_add_as_wheel_count">Add as Wheel (%1$d)</string>
+    <string name="special_keys_add_one_key">Add 1 Key</string>
+    <string name="special_keys_add_keys_count">Add %1$d Keys</string>
+    <string name="special_keys_edit_hint">Drag to move, drag the corner to resize, tap any control to configure</string>
+    <string name="special_keys_toolbar_layout">Layout: %1$s ▾</string>
+    <string name="special_keys_toolbar_add">+ Add</string>
+    <string name="special_keys_toolbar_opacity">Opacity %1$d%%</string>
+    <string name="special_keys_opacity_label">Opacity</string>
+    <string name="special_keys_opacity_percent">%1$d%%</string>
+    <string name="special_keys_toolbar_snap_on">Snap: On</string>
+    <string name="special_keys_toolbar_snap_off">Snap: Off</string>
+    <string name="special_keys_toolbar_clear">Clear</string>
+    <string name="special_keys_toolbar_done">Done</string>
+    <string name="special_keys_layouts_title">Special Keys Layouts</string>
+    <string name="special_keys_layout_new">+ New Layout</string>
+    <string name="special_keys_layout_duplicate">Duplicate Layout</string>
+    <string name="special_keys_layout_rename">Rename Layout</string>
+    <string name="special_keys_layout_delete">Delete Layout</string>
+    <string name="special_keys_layout_delete_confirm">Delete layout \"%1$s\"?</string>
+    <string name="special_keys_clear_confirm_message">Remove all controls from this layout?</string>
+    <string name="special_keys_inspector_key_title">%1$s Key</string>
+    <string name="special_keys_inspector_wheel_title">Radial Wheel (%1$d slots)</string>
+    <string name="special_keys_inspector_behavior">Behavior</string>
+    <string name="special_keys_behavior_hold">Hold</string>
+    <string name="special_keys_behavior_toggle">Toggle</string>
+    <string name="special_keys_behavior_tap">Tap</string>
+    <string name="special_keys_inspector_appearance">Appearance</string>
+    <string name="special_keys_inspector_label">Label: %1$s</string>
+    <string name="special_keys_inspector_rename_key">Edit Key Label</string>
+    <string name="special_keys_ratio_locked">Ratio: Locked</string>
+    <string name="special_keys_ratio_free">Ratio: Free</string>
+    <string name="special_keys_inspector_duplicate">Duplicate</string>
 </resources>

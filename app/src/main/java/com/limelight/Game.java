@@ -22,7 +22,7 @@ import com.limelight.binding.input.evdev.EvdevListener;
 import com.limelight.binding.input.touch.TouchContext;
 import com.limelight.binding.input.touch.TrackpadContext;
 import com.limelight.binding.input.virtual_controller.VirtualController;
-import com.limelight.binding.input.virtual_controller.keyboard.KeyBoardController;
+import com.limelight.binding.input.special_keys.SpecialKeysOverlayController;
 import com.limelight.binding.input.virtual_controller.keyboard.KeyBoardLayoutController;
 import com.limelight.binding.video.CrashListener;
 import com.limelight.binding.video.MediaCodecDecoderRenderer;
@@ -176,7 +176,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     private KeyboardTranslator keyboardTranslator;
     private VirtualController virtualController;
 
-    private KeyBoardController keyBoardController;
+    private SpecialKeysOverlayController keyBoardController;
 
     private KeyBoardLayoutController keyBoardLayoutController;
 
@@ -1093,8 +1093,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     }
 
     private void initKeyboardController(){
-        keyBoardController = new KeyBoardController(conn,(FrameLayout)rootView, this);
-        keyBoardController.refreshLayout();
+        keyBoardController = new SpecialKeysOverlayController(conn, (FrameLayout) rootView, this);
         keyBoardController.show();
     }
 
@@ -1237,7 +1236,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                     virtualController.hide();
                 }
 
-                if (keyBoardController != null && keyBoardController.shown) {
+                if (keyBoardController != null && keyBoardController.isShown()) {
                     keyBoardController.hide(true);
                 }
 
@@ -1273,7 +1272,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                     virtualController.show();
                 }
 
-                if (keyBoardController != null && keyBoardController.shown) {
+                if (keyBoardController != null && keyBoardController.isShown()) {
                     keyBoardController.show();
                 }
 
@@ -1747,6 +1746,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         if (connectedToUsbDriverService) {
             // Unbind from the discovery service
             unbindService(usbDriverServiceConnection);
+        }
+
+        if (keyBoardController != null) {
+            keyBoardController.destroy();
         }
 
         // Destroy the capture provider
@@ -4002,6 +4005,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public void onBackPressed() {
+        if (keyBoardController != null && keyBoardController.isEditing()) {
+            keyBoardController.exitEditMode();
+            return;
+        }
         if(prefConfig.enableBackMenu){
             showGameMenu(null);
             return;

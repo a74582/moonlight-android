@@ -768,24 +768,6 @@
             android:title="@string/title_checkbox_vibrate_osc"
             app:iconSpaceReserved="false" />
 
-        <ListPreference
-            android:defaultValue="OSC_Keyboard"
-            android:dependency="checkbox_enable_keyboard"
-            android:entries="@array/keyboard_axi_names"
-            android:entryValues="@array/keyboard_axi_values"
-            android:key="keyboard_axi_list"
-            android:summary="@string/summary_default_layout_scheme"
-            android:title="@string/title_default_layout_scheme"
-            app:iconSpaceReserved="false" />
-
-        <CheckBoxPreference
-            android:defaultValue="false"
-            android:dependency="checkbox_enable_keyboard"
-            android:key="checkbox_enable_keyboard_square"
-            android:summary="@string/summary_square_buttons"
-            android:title="@string/title_square_buttons"
-            app:iconSpaceReserved="false" />
-
         <com.limelight.preferences.ConfirmDeleteKeyboardPreference
             android:dependency="checkbox_enable_keyboard"
             android:dialogMessage="@string/dialog_text_reset_osc"

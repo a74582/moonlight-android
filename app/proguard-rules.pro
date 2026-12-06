@@ -12,6 +12,9 @@
 -keep class com.limelight.utils.KeyConfigHelper$ShortcutFile {*;}
 -keep class com.limelight.utils.KeyConfigHelper$Shortcut {*;}
 
+# SpecialKeysModels - keep classes and fields for Gson
+-keep class com.limelight.binding.input.special_keys.SpecialKeysModels** {*;}
+
 # Keep TensorFlow Lite GPU delegate classes that R8 might incorrectly remove
 -keep class org.tensorflow.lite.gpu.** { *; }
 -keep class org.opencv.** { *; }

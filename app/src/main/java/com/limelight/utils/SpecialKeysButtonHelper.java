@@ -2,23 +2,28 @@ package com.limelight.utils;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.text.InputType;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.FrameLayout;
 
 import androidx.preference.PreferenceManager;
 
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton;
 import com.limelight.R;
-import com.limelight.binding.input.virtual_controller.keyboard.KeyBoardControllerConfigurationLoader;
+import com.limelight.binding.input.special_keys.SpecialKeysModels;
+import com.limelight.binding.input.special_keys.SpecialKeysRepository;
 import com.limelight.profiles.ProfilesManager;
 import com.limelight.profiles.SettingsProfile;
 
-import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 /**
  * Quick toggle for the on-screen special keys, shown next to the profiles button.
  * Tap: turn special keys on/off for future streams.
- * Long press: choose which special key layout preset is used.
+ * Long press: choose or create an unlimited special-keys layout.
  */
 public final class SpecialKeysButtonHelper {
     private static final String PREF_ENABLE_KEYBOARD = "checkbox_enable_keyboard";
@@ -29,23 +34,28 @@ public final class SpecialKeysButtonHelper {
         if (button == null) {
             return;
         }
+        if (!activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
+            button.setVisibility(View.GONE);
+            return;
+        }
         button.setOnClickListener(v -> {
             setEnabled(activity, !isEnabled(activity));
             refresh(activity, button);
         });
         button.setOnLongClickListener(v -> {
-            showPresetDialog(activity, button);
+            showLayoutPickerDialog(activity, button);
             return true;
         });
         refresh(activity, button);
     }
 
     public static void refresh(Activity activity, ExtendedFloatingActionButton button) {
-        if (button == null) {
+        if (button == null || button.getVisibility() == View.GONE) {
             return;
         }
         if (isEnabled(activity)) {
-            button.setText(activity.getString(R.string.special_keys_button_on, getPresetName(activity)));
+            String layoutName = SpecialKeysRepository.getInstance(activity).getActiveLayout().name;
+            button.setText(activity.getString(R.string.special_keys_button_on, layoutName));
             button.setAlpha(1f);
         } else {
             button.setText(R.string.special_keys_button_off);
@@ -80,39 +90,59 @@ public final class SpecialKeysButtonHelper {
         }
     }
 
-    // The layout preset is read from the base preferences by KeyBoardControllerConfigurationLoader
-    // (not through profiles), so it is read and written there.
-    private static String getPresetValue(Activity activity) {
-        return PreferenceManager.getDefaultSharedPreferences(activity).getString(
-                KeyBoardControllerConfigurationLoader.OSC_PREFERENCE,
-                KeyBoardControllerConfigurationLoader.OSC_PREFERENCE_VALUE);
-    }
+    private static void showLayoutPickerDialog(Activity activity, ExtendedFloatingActionButton button) {
+        SpecialKeysRepository repo = SpecialKeysRepository.getInstance(activity);
+        List<SpecialKeysModels.SpecialKeysLayout> layouts = repo.getLayouts();
+        SpecialKeysModels.SpecialKeysLayout active = repo.getActiveLayout();
 
-    private static String getPresetName(Activity activity) {
-        String[] names = activity.getResources().getStringArray(R.array.keyboard_axi_names);
-        String[] values = activity.getResources().getStringArray(R.array.keyboard_axi_values);
-        int index = Arrays.asList(values).indexOf(getPresetValue(activity));
-        return names[Math.max(index, 0)];
-    }
-
-    private static void showPresetDialog(Activity activity, ExtendedFloatingActionButton button) {
-        String[] names = activity.getResources().getStringArray(R.array.keyboard_axi_names);
-        String[] values = activity.getResources().getStringArray(R.array.keyboard_axi_values);
-        int current = Math.max(Arrays.asList(values).indexOf(getPresetValue(activity)), 0);
+        String[] names = new String[layouts.size()];
+        int current = 0;
+        for (int i = 0; i < layouts.size(); i++) {
+            names[i] = layouts.get(i).name;
+            if (layouts.get(i).id.equals(active.id)) {
+                current = i;
+            }
+        }
 
         new AlertDialog.Builder(activity)
-                .setTitle(R.string.title_default_layout_scheme)
+                .setTitle(R.string.special_keys_layouts_title)
                 .setSingleChoiceItems(names, current, (dialog, which) -> {
-                    SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(activity);
-                    prefs.edit()
-                            .putString(KeyBoardControllerConfigurationLoader.OSC_PREFERENCE, values[which])
-                            .apply();
-                    // Picking a preset implies wanting the keys shown
+                    repo.setActiveLayout(layouts.get(which).id);
+                    // Picking a layout implies wanting special keys enabled on the next stream
                     if (!isEnabled(activity)) {
                         setEnabled(activity, true);
                     }
                     refresh(activity, button);
                     dialog.dismiss();
+                })
+                .setNeutralButton(R.string.special_keys_layout_new, (dialog, which) ->
+                        promptCreateLayout(activity, button))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private static void promptCreateLayout(Activity activity, ExtendedFloatingActionButton button) {
+        EditText input = new EditText(activity);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+
+        FrameLayout wrapper = new FrameLayout(activity);
+        int pad = Math.round(20 * activity.getResources().getDisplayMetrics().density);
+        wrapper.setPadding(pad, pad / 2, pad, 0);
+        wrapper.addView(input);
+
+        new AlertDialog.Builder(activity)
+                .setTitle(R.string.special_keys_layout_new)
+                .setView(wrapper)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    String name = input.getText().toString().trim();
+                    if (!name.isEmpty()) {
+                        SpecialKeysRepository.getInstance(activity).createLayout(name);
+                        if (!isEnabled(activity)) {
+                            setEnabled(activity, true);
+                        }
+                        refresh(activity, button);
+                    }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();

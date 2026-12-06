@@ -18,7 +18,7 @@ import com.limelight.binding.input.GameInputDevice;
 import com.limelight.binding.input.KeyboardTranslator;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.utils.KeyConfigHelper;
-import com.limelight.binding.input.virtual_controller.keyboard.KeyElementFactory;
+import com.limelight.binding.input.special_keys.SpecialKeyCatalog;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -208,7 +208,7 @@ public class GameMenu implements Game.GameMenuCallbacks {
                 if (shortcutFile != null && shortcutFile.data != null && !shortcutFile.data.isEmpty()) {
                     List<KeyConfigHelper.Shortcut> data = shortcutFile.data;
                     for (KeyConfigHelper.Shortcut sc : data) {
-                        short[] keyCodes = KeyElementFactory.parseKeyCodes(sc.keys);
+                        short[] keyCodes = SpecialKeyCatalog.parseKeyCodes(sc.keys);
 
                         // Whatever MenuOption looks like in your project
                         MenuOption option = new MenuOption(sc.name, () -> sendKeys(keyCodes));

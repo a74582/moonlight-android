@@ -107,7 +107,7 @@
         android:layout_alignParentBottom="true"
         android:layout_toStartOf="@+id/profilesButton"
         android:layout_toLeftOf="@+id/profilesButton"
-        android:layout_marginBottom="24dp"
+        android:layout_marginBottom="16dp"
         android:layout_marginEnd="12dp"
         android:layout_marginRight="12dp"
         android:contentDescription="@string/special_keys_button_description"

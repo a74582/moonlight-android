@@ -50,19 +50,18 @@ import com.limelight.GameMenu;
 import com.limelight.LimeLog;
 import com.limelight.PcView;
 import com.limelight.R;
-import com.limelight.binding.input.virtual_controller.keyboard.KeyBoardControllerConfigurationLoader;
+import com.limelight.binding.input.special_keys.SpecialKeysModels;
+import com.limelight.binding.input.special_keys.SpecialKeysRepository;
 import com.limelight.binding.video.MediaCodecHelper;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.FileUriUtils;
 import com.limelight.utils.PerformanceDataTracker;
 import com.limelight.utils.UiHelper;
-import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
-import java.util.Iterator;
 import java.util.Map;
 
 public class StreamSettings extends AppCompatActivity {
@@ -1006,17 +1005,7 @@ public class StreamSettings extends AppCompatActivity {
                         Toast.makeText(getActivity(), getString(R.string.pref_empty_file), Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    String name = getPrefs().getString(KeyBoardControllerConfigurationLoader.OSC_PREFERENCE, KeyBoardControllerConfigurationLoader.OSC_PREFERENCE_VALUE);
-                    SharedPreferences.Editor prefEditor = requireActivity().getSharedPreferences(name, Activity.MODE_PRIVATE).edit();
-                    JSONObject object = new JSONObject(json);
-                    Iterator it = object.keys();
-                    prefEditor.clear();
-                    while (it.hasNext()) {
-                        String key = (String) it.next();// 获得key
-                        String value = object.getString(key);// 获得value
-                        prefEditor.putString(key, value);
-                    }
-                    prefEditor.apply();
+                    SpecialKeysRepository.getInstance(requireActivity()).importLayoutJson(json);
                     Toast.makeText(getActivity(), getString(R.string.pref_import_success), Toast.LENGTH_SHORT).show();
                 } catch (Exception e) {
                     e.printStackTrace();
@@ -1057,13 +1046,19 @@ public class StreamSettings extends AppCompatActivity {
             } else super.onDisplayPreferenceDialog(preference);
         }
 
-        private File getJsonContent(Context context,File file){
-            String name = getPrefs().getString(KeyBoardControllerConfigurationLoader.OSC_PREFERENCE, KeyBoardControllerConfigurationLoader.OSC_PREFERENCE_VALUE);
-            SharedPreferences pref = context.getSharedPreferences(name, Activity.MODE_PRIVATE);
-            Map<String,?> map = pref.getAll();
-            File file1= new File(file,name+".json");
-            String jsonStr=new Gson().toJson(map);
-            if(!FileUriUtils.writerFileString(file1,jsonStr)){
+        private File getJsonContent(Context context, File file) {
+            SpecialKeysRepository repo = SpecialKeysRepository.getInstance(context);
+            SpecialKeysModels.SpecialKeysLayout active = repo.getActiveLayout();
+            String jsonStr = repo.exportLayoutJson(active.id);
+            if (jsonStr == null) {
+                return null;
+            }
+            String safeName = active.name == null ? "" : active.name.replaceAll("[^a-zA-Z0-9._-]", "_");
+            if (safeName.isEmpty()) {
+                safeName = "special_keys_layout";
+            }
+            File file1 = new File(file, safeName + ".json");
+            if (!FileUriUtils.writerFileString(file1, jsonStr)) {
                 return null;
             }
             return file1;
